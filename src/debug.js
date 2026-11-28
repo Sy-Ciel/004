@@ -133,6 +133,7 @@ export async function showFloorDebug(mesId) {
         ['分辨率', image ? `${image.width} × ${image.height}` : (params.width ? `${params.width} × ${params.height}` : '')],
         ['宽高比', params.aspect],
         ['步数 / CFG', params.steps ? `${params.steps} / ${params.cfg}` : ''],
+        ['分段 CFG', params.cfgStages],
         ['采样器', params.sampler ? `${params.sampler} + ${params.scheduler}` : ''],
         ['扩散模型', params.unet],
         ['文本编码器', params.clip],

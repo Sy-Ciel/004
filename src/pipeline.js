@@ -1,5 +1,5 @@
 import { EXTRA_KEY, modeDefaults } from './constants.js';
-import { addExtraLoras, addUpscale, deferUpscale, getWorkflowTemplate, prepareWorkflow, runWorkflow, saveImage, upscaleWorkflow } from './comfy.js';
+import { addCfgStages, addExtraLoras, addUpscale, deferUpscale, getWorkflowTemplate, prepareWorkflow, runWorkflow, saveImage, upscaleWorkflow } from './comfy.js';
 import { comparable, findQuote } from './anchors.js';
 import { comicPages, comicPanelCount, fitLayout, isComicPreset } from './comic.js';
 import { currentMode, floorMode, imageMode, modeLabel } from './modes.js';
@@ -13,6 +13,7 @@ import { modeForRating, readRating } from './rating.js';
 import { baseSize, parserPicksAspect } from './resolution.js';
 import { effectiveComfy, renderProfileFor } from './renderProfiles.js';
 import { slgSettings } from './slg.js';
+import { cfgSchedule, describeCfgSchedule } from './cfgStages.js';
 import { findPresetById, presetForName, resolveTarget, settleAutoTarget, substituteTarget } from './targets.js';
 import {
     ctx,
@@ -827,6 +828,12 @@ function slgSummary(text, values) {
     return `跳过第 ${values.slg_layers} 层${ranged ? `，采样进度 ${values.slg_start} → ${values.slg_end}` : '（开始 / 结束按工作流里写的）'}`;
 }
 
+/** 分段 CFG of a drawing for the debug view ('' when it is off or the workflow has no KSampler to take apart). */
+function cfgStagesSummary(text, comfy, values) {
+    if (!comfy.cfgStaged || !/"class_type"\s*:\s*"KSampler"/.test(text)) return '';
+    return describeCfgSchedule(cfgSchedule(comfy, values.steps, values.cfg));
+}
+
 /**
  * 文件名前缀 with SillyTavern's macros filled in ({{user}}, {{char}}, {{date}} …), safe for a file name: characters
  * a file name cannot have become "_"; "/" stays (ComfyUI makes subfolders of it), without empty or ".." parts.
@@ -847,6 +854,8 @@ export function filenamePrefix(text) {
  */
 function buildWorkflow(template, values, plan, notes = []) {
     const { workflow, notes: prepared } = prepareWorkflow(template.text, values);
+    // 分段 CFG: the sampler in parts, each with its own CFG (before the LoRAs: they go to every part's model).
+    if (plan.comfy.cfgStaged) addCfgStages(workflow, (steps, cfg) => cfgSchedule(plan.comfy, steps, cfg), prepared);
     addExtraLoras(workflow, plan.extraLoras, plan.loraClip, prepared);
     let later = null;
     if (plan.upscale) {
@@ -888,6 +897,7 @@ function drawingParams(plan, template, values, modelMode) {
         loraClip: plan.loraClip,
         upscale: plan.upscale ? `${plan.upscale.model} → ×${plan.upscale.factor}（${Math.round(values.width * plan.upscale.factor)}×${Math.round(values.height * plan.upscale.factor)}）` : '',
         slg: slgSummary(String(template.text), values),
+        cfgStages: cfgStagesSummary(String(template.text), plan.comfy, values),
     };
 }
 

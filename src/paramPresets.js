@@ -1,5 +1,5 @@
 /**
- * 出图参数预设: named sets of 出图参数 — models, style LoRA, 更多 LoRA, sampling, size, upscale, skip layer guidance,
+ * 出图参数预设: named sets of 出图参数 — models, style LoRA, 更多 LoRA, sampling (分段 CFG too), size, upscale, skip layer guidance,
  * workflow — with the mode's trigger words, kept per image model mode and shared by every persona's profile. A new
  * character card (often with a new persona, whose profile starts from the defaults) gets its models and LoRAs in one
  * click, and a preset bound to a card is put in place whenever that card's chat opens.
@@ -10,7 +10,7 @@ import { ctx, getSettings, isPlainObject } from './utils.js';
 /** The comfy settings a preset holds (the character LoRAs belong to the character presets, not here). */
 export const PARAM_COMFY_KEYS = [
     'unet', 'clip', 'vae', 'lora', 'loraStrength', 'extraLoras', 'loraClip',
-    'steps', 'cfg', 'sampler', 'scheduler', 'seed',
+    'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'cfgStaged', 'cfgLeadSteps', 'cfgLead', 'cfgMainSteps',
     'sizeMode', 'width', 'height', 'aspectRatio', 'megapixels', 'parserAspect',
     'upscale', 'upscaleModel', 'upscaleFactor', 'upscaleLater', 'slg', 'slgLayers', 'slgStart', 'slgEnd', 'refinePrompt', 'workflowSource', 'workflow',
 ];

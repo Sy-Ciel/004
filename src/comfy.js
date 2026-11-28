@@ -1,4 +1,5 @@
 import { EMPTY_LISTS, KREA2_REFINE_INSTRUCTIONS, MODEL_ANIMA, MODEL_KREA2, MODEL_MOSS, makeId, normalizeMode } from './constants.js';
+import { describeCfgSchedule } from './cfgStages.js';
 import { currentMode } from './modes.js';
 import { ctx, errorMessage, getSettings, sleep, truncate, withTimeout } from './utils.js';
 
@@ -293,6 +294,71 @@ export function addExtraLoras(workflow, loras, withClip, notes = []) {
         }
     }
     notes.push(`更多 LoRA：${list.map(lora => `${lora.name} @ ${Number(lora.strength) || 0}`).join('、')}${clipOn ? '（模型 + 文本编码器）' : '（仅模型）'}`);
+    return workflow;
+}
+
+/**
+ * 分段 CFG: every KSampler that draws a picture from noise becomes a row of KSamplerAdvanced nodes, one for each part
+ * of the sampling with a CFG of its own (see cfgStages.js). They share the model, the prompts, the seed, the
+ * sampler and the scheduler; the first adds the noise, each stops where the next begins and hands on its latent
+ * with the noise left in it, the last one — which keeps the KSampler's id, so whatever read its latent still does —
+ * denoises to the end.
+ * @param {(steps: number, cfg: number) => { from: number, to: number, cfg: number }[]} schedule the parts of a
+ *   sampling of that many steps at that CFG
+ */
+export function addCfgStages(workflow, schedule, notes = []) {
+    const samplers = Object.entries(workflow).filter(([, node]) => node.class_type === 'KSampler');
+    if (!samplers.length) {
+        notes.push('分段 CFG：工作流里没有 KSampler 节点，没有加上（自己分好段的工作流不用开这一项）');
+        return workflow;
+    }
+    for (const [id, node] of samplers) {
+        const inputs = node.inputs ?? {};
+        const steps = Number(inputs.steps);
+        const cfg = Number(inputs.cfg);
+        if (isLink(inputs.steps) || isLink(inputs.cfg) || !Number.isInteger(steps) || steps < 1 || !Number.isFinite(cfg)) {
+            notes.push(`分段 CFG：节点 #${id} 的步数、CFG 不是直接写在节点上的数字，这个节点没有分段`);
+            continue;
+        }
+        if (inputs.denoise !== undefined && Number(inputs.denoise) !== 1) {
+            notes.push(`分段 CFG：节点 #${id} 的 denoise 不是 1（在已有的图上重绘），这个节点没有分段`);
+            continue;
+        }
+        const parts = schedule(steps, cfg);
+        if (parts.length < 2) {
+            inputs.cfg = parts[0].cfg;
+            notes.push(`分段 CFG：${steps} 步都是 CFG ${parts[0].cfg}，没有分段`);
+            continue;
+        }
+        const title = node._meta?.title ? `${node._meta.title} · ` : '';
+        let latent = inputs.latent_image;
+        parts.forEach((part, index) => {
+            const last = index === parts.length - 1;
+            const stage = last ? id : nextNodeId(workflow);
+            workflow[stage] = {
+                class_type: 'KSamplerAdvanced',
+                inputs: {
+                    model: inputs.model,
+                    positive: inputs.positive,
+                    negative: inputs.negative,
+                    latent_image: latent,
+                    add_noise: index === 0 ? 'enable' : 'disable',
+                    noise_seed: inputs.seed,
+                    steps,
+                    cfg: part.cfg,
+                    sampler_name: inputs.sampler_name,
+                    scheduler: inputs.scheduler,
+                    start_at_step: part.from,
+                    // (10000 = to the last step, as ComfyUI's own node has it.)
+                    end_at_step: last ? 10000 : part.to,
+                    return_with_leftover_noise: last ? 'disable' : 'enable',
+                },
+                _meta: { title: `${title}分段 CFG ${index + 1}/${parts.length}（${describeCfgSchedule([part])}）` },
+            };
+            latent = [stage, 0];
+        });
+        notes.push(`分段 CFG：${describeCfgSchedule(parts)}`);
+    }
     return workflow;
 }
 

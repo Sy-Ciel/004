@@ -43,7 +43,7 @@ export async function openEditDialog(mesId, sceneArg) {
     const plan = renderPlan(data);
     const comfy = plan.comfy;
     const plain = renderPlan(data, { profile: false }).comfy;
-    const sampling = settings => `${escapeHtml(settings.unet)} · ${settings.steps} 步 · CFG ${settings.cfg} · ${escapeHtml(settings.sampler)} / ${escapeHtml(settings.scheduler)}`;
+    const sampling = settings => `${escapeHtml(settings.unet)} · ${settings.steps} 步 · CFG ${settings.cfg}${settings.cfgStaged ? '（分段）' : ''} · ${escapeHtml(settings.sampler)} / ${escapeHtml(settings.scheduler)}`;
 
     const extras = [];
     if (plan.preset?.lora) {

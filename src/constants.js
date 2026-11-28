@@ -308,6 +308,7 @@ export const OFFICIAL_KREA2_TURBO = {
     height: 1024,
     seed: -1,
     refinePrompt: false,
+    cfgStaged: false,
 };
 
 /**
@@ -340,6 +341,7 @@ export const OFFICIAL_ANIMA = {
     height: 1024,
     seed: -1,
     refinePrompt: false,
+    cfgStaged: false,
 };
 
 /** The official template's turbo switch: the turbo LoRA at strength 1, 8 steps, CFG 1. */
@@ -350,6 +352,7 @@ export const ANIMA_TURBO = {
     cfg: 1,
     sampler: 'euler',
     scheduler: 'simple',
+    cfgStaged: false,
 };
 
 /**
@@ -379,6 +382,7 @@ export const OFFICIAL_MOSS = {
     height: 1024,
     seed: -1,
     refinePrompt: false,
+    cfgStaged: false,
     slg: false,
     slgLayers: '22',
     slgStart: 0,
@@ -395,6 +399,7 @@ export const MOSS_QUALITY = {
     cfg: 3,
     sampler: 'euler',
     scheduler: 'sgm_uniform',
+    cfgStaged: false,
     slg: true,
     slgLayers: '22',
     slgStart: 0,
@@ -414,6 +419,7 @@ export const FKEY_SETTINGS = {
     cfg: 3,
     sampler: 'euler',
     scheduler: 'sgm_uniform',
+    cfgStaged: false,
     slg: false,
 };
 
@@ -662,6 +668,14 @@ export const DEFAULT_SETTINGS = {
         slgLayers: '22',
         slgStart: 0,
         slgEnd: 0.5,
+        /**
+         * 分段 CFG (see cfgStages.js): the first cfgLeadSteps steps at the CFG cfgLead, the next cfgMainSteps at the
+         * CFG above, the rest at CFG 1.
+         */
+        cfgStaged: false,
+        cfgLeadSteps: 1,
+        cfgLead: 1,
+        cfgMainSteps: 4,
         /** More LoRAs: [{ name, strength, presetId }] — presetId '' = every picture, else only that character's. */
         extraLoras: [],
         // Let ComfyUI rewrite the prompt first, like the official template's "Refine Prompt?" (built-in workflow only).

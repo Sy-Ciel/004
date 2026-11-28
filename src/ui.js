@@ -46,6 +46,7 @@ import { cancelAllJobs, enqueue, hasActiveJobs, planLoraLines, renderPlan } from
 import { renderAll } from './render.js';
 import { baseSize } from './resolution.js';
 import { describeSlg, slgWarnings } from './slg.js';
+import { cfgSchedule, cfgStageWarnings, describeCfgSchedule } from './cfgStages.js';
 import { GEMINI_ROOM, describeThinking, formatHasEffort, thinkingFormat } from './thinking.js';
 import { currentPersona, findPresetById, findUserPreset, personaList, presetForName, presetName, resolveUserPreset } from './targets.js';
 import { ctx, errorMessage, escapeHtml, getSettings, isPlainObject, roundTo16, saveSettings, truncate } from './utils.js';
@@ -159,6 +160,24 @@ function updateSlgUi() {
         .toggleClass('ctp-warn', warnings.length > 0);
 }
 
+/**
+ * 分段 CFG: which steps get which CFG as things are set (the steps and CFG of 出图参数), and what is off about it. The
+ * fields stay in view while it is switched off, dimmed.
+ */
+function updateCfgStagesUi() {
+    const { comfy } = getSettings();
+    const defaults = modeDefaults(currentMode()).comfy;
+    const steps = Number(comfy.steps) || defaults.steps;
+    const cfg = Number(comfy.cfg) || defaults.cfg;
+    const warnings = comfy.cfgStaged ? cfgStageWarnings(comfy, steps, cfg) : [];
+    const custom = comfy.workflowSource === 'custom' ? String(comfy.workflow ?? '').trim() : '';
+    if (comfy.cfgStaged && custom && !/"class_type"\s*:\s*"KSampler"/.test(custom)) warnings.push('自定义工作流里没有 KSampler 节点，分段 CFG 加不上');
+    $('#ctp_cfg_stage_options').toggleClass('ctp-dim', !comfy.cfgStaged);
+    $('#ctp_cfg_stage_state')
+        .text(`${comfy.cfgStaged ? '' : '现在关着。打开后：'}共 ${steps} 步，${describeCfgSchedule(cfgSchedule({ ...comfy, cfgStaged: true }, steps, cfg))}${warnings.length ? `。${warnings.join('；')}` : ''}`)
+        .toggleClass('ctp-warn', warnings.length > 0);
+}
+
 function onSettingChanged(path) {
     if (['debug', 'imagePosition', 'imagePositionNarrow', 'sideWidth', 'sideTextWrap', 'imageMaxWidth', 'placeInStory', 'panelAlsoInMessage'].includes(path)) renderAll();
     if (path === 'imagePosition') {
@@ -188,6 +207,7 @@ function onSettingChanged(path) {
     if (path === 'parser.extraBody') validateExtraBody();
     if (path === 'comfy.workflowSource') updateWorkflowVisibility();
     if (path.startsWith('comfy.slg') || path.startsWith('comfy.workflow')) updateSlgUi();
+    if (path.startsWith('comfy.cfg') || path === 'comfy.steps' || path.startsWith('comfy.workflow')) updateCfgStagesUi();
     if (path === 'enabled' || path === 'autoModelByRating') updateRatingPrompt();
     if (path === 'autoModelByRating') updateProfileLabel();
     if (path === 'enabled' || path.startsWith('statusBar.')) {
@@ -1067,23 +1087,24 @@ function refreshComfyUi() {
     updateMegapixels();
     updateWorkflowVisibility();
     updateSlgUi();
+    updateCfgStagesUi();
 }
 
 /** What "恢复为官方模板的设置" asks and sets in each mode. */
 const OFFICIAL = {
     [MODEL_KREA2]: {
-        question: '恢复为 ComfyUI 官方 Krea 2 Turbo 模板的设置？<br>内置工作流、官方模型文件、不用风格 LoRA、1024×1024、8 步、CFG 1、euler / simple、随机种子，关闭 ComfyUI 端提示词扩写（官方模板默认开着扩写，需要时自己勾选）。',
+        question: '恢复为 ComfyUI 官方 Krea 2 Turbo 模板的设置？<br>内置工作流、官方模型文件、不用风格 LoRA、1024×1024、8 步、CFG 1、euler / simple、随机种子，关闭分段 CFG 和 ComfyUI 端提示词扩写（官方模板默认开着扩写，需要时自己勾选）。',
         comfy: OFFICIAL_KREA2_TURBO,
         done: '已恢复为官方 Krea 2 Turbo 模板的设置',
     },
     [MODEL_ANIMA]: {
-        question: '恢复为 ComfyUI 官方 Anima Base v1 模板的设置？<br>内置工作流、官方模型文件（anima-base-v1.0、qwen_3_06b_base、qwen_image_vae）、不用风格 LoRA、1024×1024、30 步、CFG 4、euler / simple、随机种子，反向提示词换成官方模板的那一段。',
+        question: '恢复为 ComfyUI 官方 Anima Base v1 模板的设置？<br>内置工作流、官方模型文件（anima-base-v1.0、qwen_3_06b_base、qwen_image_vae）、不用风格 LoRA、1024×1024、30 步、CFG 4、euler / simple、关闭分段 CFG、随机种子，反向提示词换成官方模板的那一段。',
         comfy: OFFICIAL_ANIMA,
         negative: ANIMA_NEGATIVE,
         done: '已恢复为官方 Anima 模板的设置',
     },
     [MODEL_MOSS]: {
-        question: '恢复为 ComfyUI 官方 MOSS-Image 模板的设置？<br>内置工作流、官方模型文件（moss_image_sft_int8_convrot、qwen3.5_9b_w4a8_gptq、flux2-vae_small）、不用风格 LoRA、1024×1024、25 步、CFG 2.5、er_sde / simple、关闭跳层引导（层号、开始、结束也换回默认的 22、0.000、0.500）、随机种子，反向提示词换成官方模板推荐的那一段（以 nsfw 开头）；用过 FKEY 漫画画风 LoRA 的话，它的触发词和画风前缀也去掉。',
+        question: '恢复为 ComfyUI 官方 MOSS-Image 模板的设置？<br>内置工作流、官方模型文件（moss_image_sft_int8_convrot、qwen3.5_9b_w4a8_gptq、flux2-vae_small）、不用风格 LoRA、1024×1024、25 步、CFG 2.5、er_sde / simple、关闭分段 CFG、关闭跳层引导（层号、开始、结束也换回默认的 22、0.000、0.500）、随机种子，反向提示词换成官方模板推荐的那一段（以 nsfw 开头）；用过 FKEY 漫画画风 LoRA 的话，它的触发词和画风前缀也去掉。',
         comfy: OFFICIAL_MOSS,
         negative: MOSS_NEGATIVE,
         done: '已恢复为官方 MOSS-Image 模板的设置',
@@ -1115,7 +1136,7 @@ async function resetToOfficial() {
 async function useAnimaTurbo() {
     const { callGenericPopup, POPUP_TYPE, POPUP_RESULT } = ctx();
     const confirmed = await callGenericPopup(
-        '改用官方 Anima Turbo 设置？<br>风格 LoRA 换成 anima-turbo-lora-v0.2.safetensors（强度 1）、8 步、CFG 1、euler / simple。<br>要先把这个 LoRA 下载到 ComfyUI 的 models/loras；想换回来点「恢复为官方 Anima 模板的设置」。',
+        '改用官方 Anima Turbo 设置？<br>风格 LoRA 换成 anima-turbo-lora-v0.2.safetensors（强度 1）、8 步、CFG 1、euler / simple，关闭分段 CFG。<br>要先把这个 LoRA 下载到 ComfyUI 的 models/loras；想换回来点「恢复为官方 Anima 模板的设置」。',
         POPUP_TYPE.CONFIRM);
     if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return;
     Object.assign(getSettings().comfy, structuredClone(ANIMA_TURBO));
@@ -1128,7 +1149,7 @@ async function useAnimaTurbo() {
 async function useMossQuality() {
     const { callGenericPopup, POPUP_TYPE, POPUP_RESULT } = ctx();
     const confirmed = await callGenericPopup(
-        '改用 OpenMOSS 官方推荐的采样？<br>50 步、CFG 3、euler / sgm_uniform，打开跳层引导（第 22 层，开始 0.000、结束 0.500 的默认值）。ComfyUI 模板为了速度用的是 25 步、CFG 2.5；这一套更接近 OpenMOSS 官方效果，但每张图要多花一倍时间。跳层引导可能让动漫画风颜色过重，不喜欢可以单独关掉。想换回来点「恢复为官方 MOSS-Image 模板的设置」。',
+        '改用 OpenMOSS 官方推荐的采样？<br>50 步、CFG 3、euler / sgm_uniform，打开跳层引导（第 22 层，开始 0.000、结束 0.500 的默认值），关闭分段 CFG。ComfyUI 模板为了速度用的是 25 步、CFG 2.5；这一套更接近 OpenMOSS 官方效果，但每张图要多花一倍时间。跳层引导可能让动漫画风颜色过重，不喜欢可以单独关掉。想换回来点「恢复为官方 MOSS-Image 模板的设置」。',
         POPUP_TYPE.CONFIRM);
     if (confirmed !== POPUP_RESULT.AFFIRMATIVE || currentMode() !== MODEL_MOSS) return;
     Object.assign(getSettings().comfy, structuredClone(MOSS_QUALITY));
@@ -1184,7 +1205,7 @@ function initMossSkillUi() {
 async function useFkeyStyle() {
     const { callGenericPopup, POPUP_TYPE, POPUP_RESULT } = ctx();
     const confirmed = await callGenericPopup(
-        `改用 FKEY 漫画画风 LoRA？<br>风格 LoRA 换成 ${escapeHtml(FKEY_SETTINGS.lora)}（强度 ${FKEY_SETTINGS.loraStrength}）、${FKEY_SETTINGS.steps} 步、CFG ${FKEY_SETTINGS.cfg}、euler / sgm_uniform、关闭跳层引导；触发词加上 <code>${escapeHtml(FKEY_TRIGGER)}</code>（自动单独放在提示词第一行）；「画风 / 质量前缀」换成它推荐的画风描述（关键是 contrasted against … gouache brushwork 这一句）；反向提示词换成它推荐的分段写法（不含 nsfw）。<br>要先把这个 LoRA 下载到 ComfyUI 的 models/loras。配合「配图风格」里的「漫画模式」画多格漫画。想换回来点「恢复为官方 MOSS-Image 模板的设置」。`,
+        `改用 FKEY 漫画画风 LoRA？<br>风格 LoRA 换成 ${escapeHtml(FKEY_SETTINGS.lora)}（强度 ${FKEY_SETTINGS.loraStrength}）、${FKEY_SETTINGS.steps} 步、CFG ${FKEY_SETTINGS.cfg}、euler / sgm_uniform、关闭跳层引导和分段 CFG；触发词加上 <code>${escapeHtml(FKEY_TRIGGER)}</code>（自动单独放在提示词第一行）；「画风 / 质量前缀」换成它推荐的画风描述（关键是 contrasted against … gouache brushwork 这一句）；反向提示词换成它推荐的分段写法（不含 nsfw）。<br>要先把这个 LoRA 下载到 ComfyUI 的 models/loras。配合「配图风格」里的「漫画模式」画多格漫画。想换回来点「恢复为官方 MOSS-Image 模板的设置」。`,
         POPUP_TYPE.CONFIRM);
     if (confirmed !== POPUP_RESULT.AFFIRMATIVE || currentMode() !== MODEL_MOSS) return;
     const settings = getSettings();
@@ -1420,6 +1441,7 @@ function refreshAllSettingsUi() {
     validateExtraBody();
     updateThinkingHint();
     updateSlgUi();
+    updateCfgStagesUi();
     $('#ctp_lists_status').text(listsSummary());
     // A persona switch is noticed against the new mode's {{user}} preset.
     lastUserKey = `${currentPersona()}|${findUserPreset()?.id ?? ''}`;
@@ -1689,6 +1711,7 @@ export async function initSettingsUi() {
     validateExtraBody();
     updateThinkingHint();
     updateSlgUi();
+    updateCfgStagesUi();
     $('#ctp_lists_status').text(listsSummary());
     initPresets();
     initLoraEditor();

@@ -3,6 +3,7 @@
  * so each character (and each user persona bound to a preset) is drawn with its own model and LoRA.
  * Every field is an override: empty (or 0) keeps the default from the ComfyUI section.
  */
+import { cfgSchedule, scheduleUsesNegative } from './cfgStages.js';
 import { LORA_NONE, makeId, modeDefaults } from './constants.js';
 import { currentMode } from './modes.js';
 import { getSettings } from './utils.js';
@@ -79,9 +80,13 @@ export function effectiveCfg(preset = null) {
 /**
  * Whether a negative prompt does anything for this character's pictures: at CFG 1 the sampler leaves the negative
  * prompt out altogether, so nobody is asked to write one (the parser model, or the main AI with 提示词和正文一起出).
+ * With 分段 CFG: when any part of the sampling has another CFG than 1.
  */
 export function negativeCounts(preset = null) {
-    return Number(effectiveCfg(preset)) !== 1;
+    const comfy = effectiveComfy(renderProfileFor(preset));
+    const cfg = Number(effectiveCfg(preset));
+    const schedule = cfgSchedule(comfy, Number(comfy.steps) || modeDefaults(currentMode()).comfy.steps, cfg);
+    return schedule ? scheduleUsesNegative(schedule) : cfg !== 1;
 }
 
 /** The ComfyUI settings with a render profile's overrides applied. */

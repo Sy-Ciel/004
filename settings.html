@@ -422,7 +422,7 @@
                     <div class="ctp-help" id="ctp_negative_hint"></div>
                     <textarea class="text_pole" rows="2" data-ctp="negativePrompt" id="ctp_negative" aria-label="反向提示词"></textarea>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="parserNegative"><span>让解析模型按画面补充反向提示词 <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
-                    <div class="ctp-help">加在上面的反向提示词后面。解析模型在同一次请求里多写一个 negative 字段：这张图不该出现、容易画错的东西（只有一个人时的多人标签、没穿戴的衣物配饰、还没发生的动作等）。和上面重复的、和正向提示词里一模一样的标签会自动去掉。Anima 和 MOSS-Image 模式默认打开<span class="ctp-mode-only" data-mode="krea2">；Krea 2 的内置工作流（CFG 1）不使用反向提示词</span>。<br>CFG 是 1 时采样器根本不用反向提示词，所以这时即使开着这一项，也不会让解析模型写 negative（「提示词和正文一起出」时同样不让正文 AI 写），省掉这部分输出；CFG 改成 1 以外的值就照常写。按画这个角色实际用的 CFG 算：角色预设绑定的渲染配置自己设了 CFG 的，以它为准。</div>
+                    <div class="ctp-help">加在上面的反向提示词后面。解析模型在同一次请求里多写一个 negative 字段：这张图不该出现、容易画错的东西（只有一个人时的多人标签、没穿戴的衣物配饰、还没发生的动作等）。和上面重复的、和正向提示词里一模一样的标签会自动去掉。Anima 和 MOSS-Image 模式默认打开<span class="ctp-mode-only" data-mode="krea2">；Krea 2 的内置工作流（CFG 1）不使用反向提示词</span>。<br>CFG 是 1 时采样器根本不用反向提示词，所以这时即使开着这一项，也不会让解析模型写 negative（「提示词和正文一起出」时同样不让正文 AI 写），省掉这部分输出；CFG 改成 1 以外的值就照常写。按画这个角色实际用的 CFG 算：角色预设绑定的渲染配置自己设了 CFG 的，以它为准；开着「分段 CFG」时，只要有一段的 CFG 不是 1 就照常写。</div>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="noBorder"><span>防止白边 / 黑边 <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
                     <div class="ctp-help">反向提示词自动加上 <code>letterboxed, pillarboxed, border, white border, black border</code>。动漫模型偶尔会把画面画窄，两边或上下留出白边 / 黑边（像把一张 9:16 的图放在 2:3 的画布中间）。这几个 Danbooru 标签就是描述这种图的，放进反向提示词，画面就会铺满整张图。Anima 模式默认打开；要用 CFG 大于 1 才起作用（Turbo LoRA 的 CFG 1 不行）；正向提示词里写了同样的标签时不加。</div>
 
@@ -593,6 +593,16 @@
                         <label class="flex1">采样器 <select class="text_pole" data-picker="comfy.sampler" data-list="sampler"></select></label>
                         <label class="flex1">调度器 <select class="text_pole" data-picker="comfy.scheduler" data-list="scheduler"></select></label>
                     </div>
+                    <div class="ctp-box">
+                        <label class="checkbox_label"><input type="checkbox" data-ctp="comfy.cfgStaged"><span>分段 CFG（开头低 CFG → 中间几步带 CFG → CFG 1 收尾） <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
+                        <div class="ctp-help">把一次采样分成三段，每段用自己的 CFG：<b>开头</b>的一两步用低 CFG 或 CFG 1；<b>中间</b>几步用上面填的「CFG」（例如 2）把画面稳住，反向提示词也只在这几步起作用；<b>剩下的步数</b>用 CFG 1 收尾。适合配加速 LoRA（DMD 8 步这一类）的少步数出图：全程 CFG 1 容易崩，全程带 CFG 又慢又容易过头——CFG 1 的步数不算反向分支，每步只花一半时间。<br>例：步数 10、CFG 2、开头 1 步 CFG 1、中间 4 步 → 第 1 步 CFG 1，第 2–5 步 CFG 2，第 6–10 步 CFG 1。「开头的 CFG」也可以填 1.4 这样略高于 1 的值；「开头步数」填 0 = 一开始就带 CFG。<br>做法和在 ComfyUI 里把三个「K 采样器（高级）」串起来一样（第一个加噪声，前两个保留剩余噪声交给下一个，共用种子、采样器、调度器），出图时自动把工作流里的 KSampler 换成这三段：内置工作流、用普通 KSampler 的自定义工作流都可以，三个模型模式都能用；渲染配置里另填的步数、CFG 也照这个分法。跳层引导只在带 CFG 的步数里起作用。出图参数预设会一起保存；🐞 里能看到每一段的步数和 CFG。</div>
+                        <div class="ctp-row" id="ctp_cfg_stage_options">
+                            <label>开头步数 <input type="number" class="text_pole" min="0" step="1" data-ctp="comfy.cfgLeadSteps" data-type="int"></label>
+                            <label>开头的 CFG <input type="number" class="text_pole" min="0" step="0.1" data-ctp="comfy.cfgLead" data-type="float"></label>
+                            <label>中间带 CFG 的步数 <input type="number" class="text_pole" min="0" step="1" data-ctp="comfy.cfgMainSteps" data-type="int"></label>
+                        </div>
+                        <small class="ctp-hint" id="ctp_cfg_stage_state"></small>
+                    </div>
                     <div class="ctp-mode-only ctp-box" data-mode="moss">
                         <label class="checkbox_label"><input type="checkbox" data-ctp="comfy.slg"><span>跳层引导 SLG（官方模板默认关闭） <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
                         <div class="ctp-help">跳层引导 = 官方模板里的 SLG 开关：出图时反向（负向）分支跳过指定的层，OpenMOSS 官方推荐打开，细节更好；关掉更写实，但细节可能崩；它可能让动漫画风颜色过重。<br><b>跳过的层</b>：层号从 0 数起，MOSS-Image 共 42 层（0–41）。官方推荐 22，24、26 也有帮助；可以写几个（<code class="ctp-nowrap">22, 24, 26</code>）或一段（<code class="ctp-nowrap">22-26</code>）。空着 = 22。<br><b>开始 / 结束</b>：就是 ComfyUI 里这个节点的 start_percent 和 end_percent，默认 0.000 和 0.500（只在采样的前一半跳层）。0 = 采样开头，1 = 结尾，可以写到三位小数；「结束」要大于「开始」。<br>只对内置工作流（和带 <code>%slg_layers%</code> 占位符的自定义工作流）有效；出图参数预设会一起保存。</div>
@@ -687,7 +697,7 @@
                             <div class="menu_button" id="ctp_workflow_validate">校验</div>
                             <i class="ctp-q fa-solid fa-circle-question"></i>
                         </div>
-                        <div class="ctp-help">占位符：%prompt% %negative_prompt% %width% %height% %seed% %steps% %cfg% %sampler% %scheduler% %unet% %clip% %vae% %lora% %lora_strength% %lora_clip_strength% %char_lora% %char_lora_strength% %char_lora_clip_strength% %filename_prefix%，MOSS-Image 的跳层引导还有 %slg_layers% %slg_start% %slg_end%。LoRA 名为空的 LoRA 节点自动旁路；没有 %prompt% 时尝试自动注入。</div>
+                        <div class="ctp-help">占位符：%prompt% %negative_prompt% %width% %height% %seed% %steps% %cfg% %sampler% %scheduler% %unet% %clip% %vae% %lora% %lora_strength% %lora_clip_strength% %char_lora% %char_lora_strength% %char_lora_clip_strength% %filename_prefix%，MOSS-Image 的跳层引导还有 %slg_layers% %slg_start% %slg_end%。LoRA 名为空的 LoRA 节点自动旁路；没有 %prompt% 时尝试自动注入。开着「分段 CFG」时，工作流里的 KSampler 出图时自动换成几段 KSamplerAdvanced。</div>
                     </div>
                     <div class="ctp-mode-only" data-mode="krea2">
                         <label class="checkbox_label"><input type="checkbox" data-ctp="comfy.refinePrompt"><span>ComfyUI 端提示词扩写（官方 Krea 2 Turbo 模板默认开启） <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
