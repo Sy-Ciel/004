@@ -434,7 +434,7 @@ export const FKEY_NEGATIVE = `<|texture_and_style_neg|>photorealistic, real huma
 <|universal_anatomy_neg|>blurry, out of focus, lowres, censored, mosaic censoring, bar censor, ugly face, distorted face, overly squished grotesque cheek, worst quality, bad anatomy, fused bodies, fused legs, extra limbs, extra arms, extra legs, extra hands, three hands, extra fingers, mutated hands, fused fingers, six fingers, floating hand, watermark, signature<|/universal_anatomy_neg|>`;
 
 /** Bump when a stored setting needs a one-time migration (see migrateSettings in utils.js). */
-export const SETTINGS_VERSION = 11;
+export const SETTINGS_VERSION = 12;
 
 /**
  * The Gemini text models on Vertex AI offered before 获取模型 has read or tried them (November 2026, from Google's

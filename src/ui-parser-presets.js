@@ -1,7 +1,7 @@
 import { comicPages, comicPanels, isComicPreset } from './comic.js';
 import { makeId } from './constants.js';
 import { readInput, writeInput } from './form.js';
-import { activeParserPreset, builtinParserPreset } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, builtinParserPreset } from './parserPresets.js';
 import { ctx, escapeHtml, getSettings, saveSettings } from './utils.js';
 
 const DESCRIPTIONS = {
@@ -42,6 +42,8 @@ export function refreshParserPresetUi() {
     document.querySelectorAll('#ctp_pp_editor [data-pp]').forEach(element => {
         writeInput(element, active[element.dataset.pp]);
     });
+    // Other people are let in unless the preset says no (one saved before the switch existed says nothing).
+    $('#ctp_pp_editor [data-pp="allowOthers"]').prop('checked', allowsOthers(active));
     const builtin = !!builtinParserPreset(active.id);
     $('#ctp_pp_delete').toggle(!builtin);
     $('#ctp_pp_reset').toggle(builtin);

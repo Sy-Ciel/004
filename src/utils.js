@@ -141,6 +141,19 @@ export function migrateSettings(settings) {
             own.models = [...VERTEX_MODELS, ...kept.filter(name => !VERTEX_MODELS.includes(name))];
         }
     }
+    if (version < 12) {
+        // v1.79: the built-in story prompt gives the face its room (what it looks like at that moment, instead of
+        // one word): copies nobody edited get the current text, in every mode and every profile. (The rule that
+        // comes with {{output_rules}} reaches edited ones too.)
+        const upgrade = (own, mode) => {
+            const story = Array.isArray(own?.parserPresets) ? own.parserPresets.find(preset => preset?.id === 'story') : null;
+            if (story && isPreviousStorySystem(story.system, mode)) story.system = builtinParserPresets(mode)[0].system;
+        };
+        upgrade(settings, normalizeMode(settings.modelMode));
+        if (isPlainObject(settings.modeStore)) {
+            for (const [key, own] of Object.entries(settings.modeStore)) upgrade(own, normalizeMode(key.split('@')[0]));
+        }
+    }
     settings.settingsVersion = SETTINGS_VERSION;
 }
 

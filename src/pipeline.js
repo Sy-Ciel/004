@@ -7,7 +7,7 @@ import { buildParserPrompt, floorParagraphs, lastInstructionSent, parserLabel, r
 import { ReplyScanner } from './partial.js';
 import { findPromptBlocks, promptsInReply, replyStream, replyTrace } from './inReply.js';
 import { replyProblem } from './replyCheck.js';
-import { activeParserPreset, findParserPreset, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, findParserPreset, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
 import { buildImagePrompt, buildNegativePrompt, finishPrompt } from './prompt.js';
 import { modeForRating, readRating } from './rating.js';
 import { baseSize, parserPicksAspect } from './resolution.js';
@@ -215,7 +215,7 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
     } else if (parserPrompt.mode === 'ai' && !final.prompt) {
         notes.push('解析模型没有返回 prompt 字段，已改用「固定外貌 + AI 补充」的模板拼接');
     }
-    if (parserPrompt.preset?.allowOthers && final.others) notes.push('画面里有其他人物（others）');
+    if (allowsOthers(parserPrompt.preset) && final.others) notes.push('画面里有其他人物（others）');
     return {
         parsed: final,
         canvas,

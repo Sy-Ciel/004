@@ -1,6 +1,7 @@
 import { comicLayout, isComicPreset, layoutText, readLayoutPrompt } from './comic.js';
 import { ANIMA_NATURAL_TEMPLATE, ANIMA_NOBODY_LINE, BORDER_NEGATIVE, ANIMA_OTHERS_LINE, ANIMA_PROMPT_TEMPLATE, ANIMA_PROMPT_TEMPLATE_V1, ANIMA_SOLO_LINE, CHINESE_PROMPT_TEMPLATE, DEFAULT_PROMPT_TEMPLATE, KREA2_NO_TEXT, MODEL_KREA2, MODEL_MOSS, NOBODY_LINE, NOBODY_LINE_ZH, OTHERS_LINE, OTHERS_LINE_ZH, PARSED_FIELDS, SOLO_LINE, SOLO_LINE_ZH } from './constants.js';
 import { chinesePrompt, promptStyle } from './modes.js';
+import { allowsOthers } from './parserPresets.js';
 import { fillTemplate, getSettings, resolveMacros } from './utils.js';
 
 /** Tidies one line of a sentence prompt: empty fields leave no stray punctuation (English or Chinese). */
@@ -425,7 +426,7 @@ export function buildImagePrompt(preset, parsed, { parserPreset = null, mode = '
     }
     vars.rating = rating;
     vars.count = '';
-    if (!parserPreset?.allowOthers) vars.others = '';
+    if (!allowsOthers(parserPreset)) vars.others = '';
     // 画谁不在画面里, nobody there: only the place is drawn.
     if (nobody) for (const field of ['appearance', 'outfit', 'action', 'expression', 'demeanor', 'others']) vars[field] = '';
     if (tags) {

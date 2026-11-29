@@ -58,6 +58,39 @@ export const CHINESE_PROMPT_RULE = `中文提示词（优先于上面和下面�
 - JSON 的结构和固定值不变：键名、label（object / character / text）、summary.meta、canvas、bbox 照旧；文字框的 text 照旧是正文里的原话
 - 示例里的英文只是格式示意，内容换成中文；negative（要求写的时候）照旧用英文`;
 
+/**
+ * The story presets' lengths for the sentence models (Krea 2, MOSS-Image): upper bounds, so the prompt stays short
+ * and the action and outfit carry the weight — but for the face, which gets room to be told as it looks
+ * (see expressionRules).
+ */
+const LIMITS = {
+    outfit: { words: 20 },
+    action: { words: 25 },
+    expression: { words: 12 },
+    demeanor: { words: 3 },
+    scene: { words: 6 },
+    camera: { words: 3 },
+    others: { words: 30 },
+    prompt: { words: 90 },
+};
+
+/**
+ * Anima's lengths, in tags (and in words for its natural-language switch). Its model card's example is a full
+ * Danbooru tag list of some 45 tags, and newer checkpoints (the 2.9B ones) draw a bland background and miss parts
+ * of the scene when the prompt is short, so these are about a full tag list rather than a few key words.
+ */
+const ANIMA_LIMITS = {
+    outfit: { tags: 10, words: 30 },
+    action: { tags: 8, words: 40 },
+    expression: { tags: 6, words: 16 },
+    demeanor: { tags: 2, words: 6 },
+    scene: { tags: 10, words: 30 },
+    camera: { tags: 3, words: 8 },
+    lighting: { tags: 3, words: 10 },
+    others: { tags: 12, words: 36 },
+    prompt: { tags: 50, words: 120 },
+};
+
 function modelText(model) {
     return MODEL_TEXT[model] ?? MODEL_TEXT.krea2;
 }
@@ -106,30 +139,86 @@ const APPEARANCE_FIXED = '外貌：目标角色的固定外貌（发型、发色
 
 const APPEARANCE_AI = '外貌：【角色设定】是这个角色的固定外貌，必须完整、准确地写进 prompt（翻译成英文），不能遗漏或改动；没有角色设定时根据剧情合理描写。';
 
-/** Only for presets that allow other people; overrides the "only the target" rule of the preset's own prompt. */
+/**
+ * Only for presets that allow other people (the default); overrides the "only the target" rule of the preset's own
+ * prompt. Whoever shares the moment with the target is drawn, a character without a preset (an NPC) too, with a look
+ * that stays the same from picture to picture.
+ */
 function othersRules(model) {
-    return `其他人物：这个预设允许画面里出现其他人物，前面「画面中只有目标角色一个人 / 其他人物不要入镜」的要求在这里不适用：
+    return `其他人物：这个预设默认把同场的人也画进来，没有角色预设的 NPC 也一样；前面「画面中只有目标角色一个人 / 其他人物不要入镜」的要求在这里不适用：
 - 目标角色仍是画面主角；outfit、action、expression、demeanor 只写目标角色
-- 画面时刻和目标角色在同一个场景、参与这一幕的其他人物可以画进来，最多 3 人；不在场或和这一幕无关的人不要画
-- 把他们写进 others（${modelText(model).others}）：每人写外貌（性别、年龄感、发型发色、体型）、穿着、在画面中的位置、动作和表情，不写人名；【可能同框的其他角色】里给了外貌的人，照着那个外貌写
-- 没有其他人同框时，others 留空`;
+- 画面时刻和目标角色在同一个场景、参与这一幕的人（正在和 ta 说话、接触、对峙、同行的人；有角色预设的角色、用户、没有预设的 NPC 和路人都算）默认都画进来，最多 3 人，人多时挑和这一幕关系最近的；不在场、已经离开、或只是远处背景里的人不画
+- 把他们写进 others（${modelText(model).others}）：每人写外貌（性别、年龄感、发型发色、体型）、穿着、在画面中的位置、动作，以及 ta 此刻的表情（写具体，见下面「表情」那一条），不写人名；【可能同框的其他角色】里给了外貌的人，照着那个外貌写
+- 没有预设的 NPC：外貌按正文里对 ta 的描写写，正文没写的部分合理补全；ta 在【之前的配图输出】的 others 里出现过的，照那一次的外貌和穿着写，前后几张图保持一致
+- 这一刻只有目标角色一个人时，others 留空`;
+}
+
+/**
+ * How faces are written, in every preset's output rules: what the face looks like at that moment (brows, eyes, where
+ * they look, mouth, cheeks) from the feeling the text gives it, instead of one word — for the target and for
+ * everyone else in the picture. The length is the story presets' own, said here too for presets that kept a
+ * shorter one.
+ */
+function expressionRules(model, allowOthers, mode) {
+    const head = '表情（要写活，和时间线一样重要）：人物的脸是一张图里最先被看到的地方，表情写平了，整张图就平了。';
+    const read = '先想清楚这一刻每个人是什么情绪、冲着谁、有多强：看 ta 刚说的话、刚发生的事和正文里对神态的描写';
+    const follow = '正文写了神态的，照正文写；没写的，按这一刻的情绪推出来，不要写成没有表情';
+    const changes = '和【之前的配图输出】比，情绪变了表情就要跟着变，不要照抄上一张的 expression';
+    const shorter = '（上面的要求里如果给了更短的上限，以这里为准）';
+    // With several people in the picture: each face to its own person.
+    const whose = '表情不要安错人：先分清正文里每一处神态描写说的是谁（「他坏笑着看她」是他的表情，不是她的；她被吓到、他在得意，就不能写反）';
+    const check = '写完逐个人核对一遍：每个人的表情是不是正文里 ta 自己的，有没有把一个人的表情写到另一个人身上';
+    if (model === 'anima') {
+        return [
+            head,
+            `- ${read}。再用几个 Danbooru 表情标签把它拼出来：不要只写 smile 或 expressionless 一个标签，也不要每张图都一样；expression 最多 ${ANIMA_LIMITS.expression.tags} 个标签${shorter}`,
+            '- 可以用的标签：眼睛 wide-eyed、half-closed eyes、narrowed eyes、closed eyes、tearing up、tears、crying；眉毛 furrowed brow、raised eyebrow、v-shaped eyebrows；嘴 open mouth、parted lips、pout、smirk、grin、clenched teeth、frown、wavy mouth；脸 blush、full-face blush、ear blush、sweat、nervous sweating；视线 looking at viewer、looking at another、looking away、looking down、looking to the side、averting eyes、glaring；情绪 embarrassed、surprised、angry、annoyed、scared、shy、smug、worried、nervous smile、sad smile、forced smile、light smile、jitome。情绪标签要和五官、视线的标签配着用',
+            '- 例：又羞又气 "pout, blush, v-shaped eyebrows, looking to the side"；吓了一跳 "wide-eyed, open mouth, surprised, sweat"；强颜欢笑 "forced smile, tearing up, furrowed brow"；得意 "smug, smirk, raised eyebrow, half-closed eyes"',
+            `- ${follow}。${changes}`,
+            '- demeanor 写心情，和 expression 一致，不要重复 expression 里的标签',
+            ...(allowOthers ? [
+                '- 同框的其他人也要写活：others 里每个人那一组标签里，都要有 2–3 个 ta 自己的表情标签，按 ta 对这一幕的反应写（主角在发火，旁边的人可以是 "nervous sweating, averting eyes"，也可以是 "smirk, crossed arms"），不要所有人都是同一个表情',
+                `- ${whose}。expression、demeanor 只写主角自己的；别人的只写在 others 里 ta 自己那一组里`,
+                '- 画面里有其他人时，光有标签分不清表情是谁的，容易画到别人脸上：expression 的最后补一个很短的英文短语点明是主角的（例如 "the girl is pouting and blushing"），others 里每个人那一组的最后也补一个这样的短语（"the boy is smirking with his arms crossed"）；短语里的称呼要和 ta 的人数标签一致，不算在标签数量里。画面里只有主角一个人时不用补',
+                `- ${check}`,
+            ] : []),
+            mode === 'ai' ? `- 写 prompt 时，主角${allowOthers ? '和 others 里每个人' : ''}的表情标签都要写上${allowOthers ? '，每个人的表情紧跟在 ta 自己的标签后面' : ''}` : '',
+        ].filter(Boolean).join('\n');
+    }
+    const limit = model === 'anima-natural' ? ANIMA_LIMITS.expression.words : LIMITS.expression.words;
+    return [
+        head,
+        `- ${read}。再把它写成脸上看得见的样子：眉毛（挑起、皱紧、垂成八字）、眼睛（睁大、眯起、笑得弯起来、含着泪、半阖）、视线（直视对方、躲开、垂下眼、斜着瞟、抬眼偷看）、嘴（咬住下唇、嘴角翘起、张着嘴、抿紧、撅起）、脸颊（泛红、红到耳根、鼓起）`,
+        `- expression 不要用 smiling、calm、neutral、serious、gentle expression 这种一个词带过，也不要每张图都写同一个表情；最多 ${limit} 个英文单词${shorter}`,
+        '- 例：又羞又气 "pouting with flushed cheeks, glaring sideways"；吓了一跳 "wide startled eyes, lips parted mid-gasp"；强颜欢笑 "a strained smile, eyes glistening with unshed tears"；得意 "a smug grin, one eyebrow raised"；平静时也写出样子，例如 "a soft absent-minded smile, eyes lowered"',
+        `- ${follow}。${changes}`,
+        '- demeanor 写心情和整体的神态，和 expression 一致，不要重复 expression 里的词',
+        ...(allowOthers ? [
+            '- 同框的其他人也要写活：others 里每个人都写出 ta 此刻的表情和对这一幕的反应，按 ta 自己的立场写（主角在发火，旁边的人可以是 "flinching back with a nervous grimace"，也可以是 "smirking with arms crossed"），不能只写站在哪里、穿什么，也不要所有人都是同一个表情',
+            `- ${whose}。expression、demeanor 只写主角自己的；别人的只写在 others 里 ta 自己的那一段，紧跟 ta 的外貌和动作。不要把几个人的表情合在一起写（both smiling、they stare at each other in shock），表情一样也各写各的`,
+            '- 画面里有其他人时，每个人的表情都用 ta 的称呼做主语、写成一句话，画的时候才分得清是谁的：expression 以主角的称呼开头（和 action、others 里用的称呼一致，如 the girl、the young man），例如 "the girl pouts with flushed cheeks, glaring sideways at him"；others 里同样，例如 "a tall man in a grey coat stands behind her, smirking with his arms crossed"。表情是冲着谁的也写出来（at him、toward the old woman）。画面里只有主角一个人时，expression 不用写主语',
+            `- ${check}`,
+        ] : []),
+        '- 只写画得出来的五官和神态：不要比喻，也不要 "complex emotions"、"mysterious aura" 这类抽象的词',
+        mode === 'ai' ? `- 写 prompt 时，主角${allowOthers ? '和 others 里每个人' : ''}的表情都要写进去，紧跟在${allowOthers ? ' ta 自己的外貌和动作后面、用 ta 的称呼做主语，不要把两个人的表情写进同一个分句' : '动作后面'}` : '',
+    ].filter(Boolean).join('\n');
 }
 
 function promptRule(allowOthers, model) {
     if (model === 'anima-natural') {
         const order = allowOthers
-            ? '开头说明画面里有几个人、谁是主角；先完整写主角的外貌、服装、动作姿势、表情神态，再写 others 里每个人的样子和位置，最后写镜头构图、场景环境、光线色彩'
+            ? '开头说明画面里有几个人、谁是主角；先完整写主角的外貌、服装、动作姿势、表情神态，再写 others 里每个人的样子、位置和表情，最后写镜头构图、场景环境、光线色彩'
             : '开头说明画面中只有一个人，然后依次写角色外貌、服装、动作姿势、表情神态、镜头构图、场景环境、光线色彩';
         return `除了上面的字段，还要写 prompt：一段完整、流畅、具体的英文画面描述（自然语言，适合 Anima 这样的动漫插画模型，至少两句）。${order}；【固定内容】里的字段必须原样体现。画质 / 评分 / 安全分级标签（masterpiece、best quality、score_7、safe 等）和触发词由程序加在最前面，不要写。不要写人名，不要要求画面里出现文字。`;
     }
     if (model === 'anima') {
         const order = allowOthers
-            ? '先写人数标签（如 1girl, 1boy 或 2girls），然后先完整写主角的外貌、服装、表情、动作姿势，再写 others 里每个人的样子和位置，最后写构图镜头、背景场景、光影'
+            ? '先写人数标签（如 1girl, 1boy 或 2girls），然后先完整写主角的外貌、服装、表情、动作姿势，再写 others 里每个人的样子、位置和表情，最后写构图镜头、背景场景、光影'
             : '先写 1girl / 1boy 这样的人数标签和 solo，然后依次写角色外貌、服装、表情、动作姿势、构图镜头、背景场景、光影';
         return `除了上面的字段，还要写 prompt：Anima 官方推荐的完整标签列表（英文 Danbooru 风格标签，小写，用空格代替下划线，英文逗号隔开，最后可以补一两句简短的英文描述）。${order}，画面里看得见的服装、动作、背景都写具体；【固定内容】里的字段必须原样体现。画质 / 评分 / 安全分级标签（masterpiece、best quality、score_7、safe 等）和触发词由程序按官方顺序加，不要写。不要写人名，不要要求画面里出现文字。`;
     }
     const order = allowOthers
-        ? '开头说明画面里有几个人、谁是主角；先完整写主角的外貌、服装、动作姿势、表情神态，再写 others 里每个人的样子和位置，最后写镜头构图、场景环境、光线色彩'
+        ? '开头说明画面里有几个人、谁是主角；先完整写主角的外貌、服装、动作姿势、表情神态，再写 others 里每个人的样子、位置和表情，最后写镜头构图、场景环境、光线色彩'
         : '开头说明画面中只有一个人，然后依次写角色外貌、服装、动作姿势、表情神态、镜头构图、场景环境、光线色彩';
     return `除了上面的字段，还要写 prompt：一段完整、流畅的英文画面描述（自然语言，适合 ${modelText(model).name}）。${order}；【固定内容】里的字段必须原样体现。不要写人名，不要要求画面里出现文字。`;
 }
@@ -185,7 +274,7 @@ function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = fal
         : '主字段永远写结束时刻（最后一段），不要再放进 earlier_scenes；顶层再写一个 start：最后这一段从【当前楼层】第几段开始（编号数字）。earlier_scenes 是 [] 时，顶层 start 写 0';
     return `多张图：这一楼的正文如果明显分成了前后几个时间段或场景（例如前半段是晚上，后半段跳到了第二天早上；或者从酒馆换到了森林），除了主字段写的结束时刻这一张，再为前面的每一段各写一张，按时间顺序放进 earlier_scenes（最多 ${scenes - 1} 个）：
 - 只有时间、地点或画面明显变化才分开；整段都是同一个时间段、同一个场景时，earlier_scenes 写 []（只出一张图）
-- 每一段是一个对象：label（中文，几个字说明是哪一段，例如「前半段·深夜」）；${anchor}；再加上和主字段一样的画面字段（${fields.join('、')}），全部按那一段当时的情况写，规则和长度限制都一样；那一段的衣服、地点、光线和结束时刻不一样，就按那一段写
+- 每一段是一个对象：label（中文，几个字说明是哪一段，例如「前半段·深夜」）；${anchor}；再加上和主字段一样的画面字段（${fields.join('、')}），全部按那一段当时的情况写，规则和长度限制都一样；那一段的衣服、地点、光线和结束时刻不一样，就按那一段写，表情也按那一段当时的情绪写（几张图的表情通常不一样）
 - ${last}${absent ? `
 - 某一段里目标角色不在画面里时，那一段的对象里同样写 absent、target、looks（规则同「画谁不在画面里」）；那一段一个人都没有就 target 写 ""` : ''}
 - 「画面时刻是当前楼层结束的那一刻」只管主字段；earlier_scenes 画的就是前面已经发生过的那几段`;
@@ -274,6 +363,7 @@ ${pages}- ${several ? '每一页的' : ''}格数：按剧情分 ${panels}。只�
 - layout.items：按阅读顺序一格一格写：先写这一格本身，再写这一格里的人和文字。每一项都有 label、caption、bbox，文字还有 text：
   - 格子："label": "object"，caption 先写这一格在哪（例如 "Top horizontal panel: "、"Bottom-left vertical panel: "），再写这一格的英文描述，最多 40 个词：景别和机位、谁在做什么、背景、光线。只有 1 格时不写格子这一项，这一格的描述写进 summary.caption
   - 人物："label": "character"，这一格里看得见的每个人一项（每格最多 3 个），caption 是英文，最多 60 个词：外貌、此刻的穿着、动作姿势、表情。同一个人每次出现都要写外貌和穿着，而且前后一致
+  - 表情要写活：每个人在每一格里的表情，按那一格那一刻的情绪写成脸上看得见的样子——眉毛、眼睛、视线、嘴、脸红、汗、泪（例如 "eyes wide, mouth open mid-shout, a bead of sweat on her cheek"），不要用 smiling、calm 这种一个词带过；同一个人前后几格情绪变了，表情就要变；同一格里几个人按各自的立场各有各的表情。表情不要安错人：先分清正文里每一处神态描写说的是谁，每个 character 项只写这一个人自己的表情
 ${texts}
 - bbox：一律写 [上, 左, 下, 右]，是整页高度和宽度的百分比（0–100，左上角 0, 0，右下角 100, 100），例如上半页一整格是 [0, 0, 50, 100]，右下四分之一是 [50, 50, 100, 100]；人物和文字的 bbox 在它那一格里面。程序会换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx），bbox_coord_space 和 bbox_format 不用写
 - outfit：目标角色在${last}的穿着（英文），和 items 里写的一致
@@ -444,6 +534,7 @@ export function buildOutputRules(mode, allowOthers = false, model = 'krea2', neg
         anima ? animaRules(model, mode) : '',
         allowOthers ? othersRules(model) : '',
         absent ? absentRules(model, mode, absent.auto) : '',
+        expressionRules(model, allowOthers, mode),
         mode === 'ai' ? promptRule(allowOthers, model) : '',
         negative ? negativeRules(model) : '',
         aspect ? aspectRules(aspect) : '',
@@ -469,34 +560,6 @@ const STORY_TEXT = {
     },
 };
 
-const LIMITS = {
-    outfit: { words: 20 },
-    action: { words: 25 },
-    expression: { words: 6 },
-    demeanor: { words: 3 },
-    scene: { words: 6 },
-    camera: { words: 3 },
-    others: { words: 20 },
-    prompt: { words: 60 },
-};
-
-/**
- * Anima's lengths, in tags (and in words for its natural-language switch). Its model card's example is a full
- * Danbooru tag list of some 45 tags, and newer checkpoints (the 2.9B ones) draw a bland background and miss parts
- * of the scene when the prompt is short, so these are about a full tag list rather than a few key words.
- */
-const ANIMA_LIMITS = {
-    outfit: { tags: 10, words: 30 },
-    action: { tags: 8, words: 40 },
-    expression: { tags: 4, words: 12 },
-    demeanor: { tags: 2, words: 6 },
-    scene: { tags: 10, words: 30 },
-    camera: { tags: 3, words: 8 },
-    lighting: { tags: 3, words: 10 },
-    others: { tags: 10, words: 30 },
-    prompt: { tags: 50, words: 120 },
-};
-
 /**
  * The story prompt for Anima, written the way its model card recommends: a full Danbooru-style tag list for what
  * the picture shows (the extension puts the tags in the official order, see officialTagOrder).
@@ -510,10 +573,10 @@ function animaStorySystem() {
 
 只写这几项：
 - 角色：就是【目标角色】，名字填在 target；外貌按下面「外貌」那一条处理，不用你另外描写
-- 心情：demeanor 写心情，${limit('demeanor')}（如 happy、nervous）；expression 写表情、视线、脸红等（如 smile、looking at viewer、blush），${limit('expression')}
+- 表情和心情：expression 写这一刻脸上看得见的样子，用几个标签拼出来：眼睛、眉毛、嘴、脸红、汗和泪、视线（如 "wide-eyed, open mouth, blush, looking away"），${limit('expression')}，要写活（见下面「表情」那一条）；demeanor 写心情，${limit('demeanor')}（如 embarrassed、smug）
 - 衣服：outfit 写此刻穿着的每件衣物、颜色和配饰，看得见的袜子和鞋也写（如 white shirt、red neckerchief、pleated skirt、black thighhighs、loafers），${limit('outfit')}
 - 在做什么、什么动作：action 写身体姿势（standing / sitting / kneeling / squatting / lying）、手在做什么、拿着什么、和周围东西的互动，${limit('action')}；不要只写 dynamic pose 这类笼统的词
-- 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
+- 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}，其中要有 ta 此刻的表情；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
 - 环境：scene 写背景：indoors / outdoors、时代或风格、地点类型、看得见的主要背景物件、时间、天气，例如 "indoors, classroom, desk, chair, chalkboard, window, day"、"outdoors, fantasy, forest, tree, dirt road, night, moon"，${limit('scene')}；不要写楼层（第几楼、几层、xx 楼）、门牌号、地名、建筑名
 - camera 写景别和机位（${text.camera}），${limit('camera')}；lighting 写看得见的光线（如 sunlight、backlighting、dim lighting），${limit('lighting')}，没有特别的光线就写 ""
 - prompt（只在要求写 prompt 时）：不算画质标签和触发词，${limit('prompt')}；同样写上面这几项
@@ -540,14 +603,14 @@ function storySystem(model) {
     const limit = field => story.limit(LIMITS[field]);
     return `你是一名专业的 AI 绘图提示词工程师，为${text.model}写提示词。读懂剧情，把【目标角色】在【当前楼层】结束时刻的画面，用最简短的话整理成下面几项，输出一个 JSON 对象。
 
-不要繁琐：每项只抓要点，长度是上限不是目标，能更短就更短。多写的词只会冲淡重点，让模型画错。
+不要繁琐：每项只抓要点，长度是上限不是目标，能更短就更短。多写的词只会冲淡重点，让模型画错。只有表情例外：表情要写具体，不要一个词带过。
 
 只写这几项：
 - 角色：就是【目标角色】，名字填在 target；外貌按下面「外貌」那一条处理，不用你另外描写
-- 心情：demeanor 写心情，${limit('demeanor')}（如 happy、nervous）；expression 写脸上的表情和视线，${limit('expression')}
+- 表情和心情：expression 写这一刻脸上看得见的样子：眉眼、嘴、脸颊和视线（如 "wide startled eyes, lips parted, a deep blush"），${limit('expression')}，要写活（见下面「表情」那一条）；demeanor 写心情，${limit('demeanor')}（如 flustered、smug）
 - 衣服：outfit 写此刻穿着的主要衣物和颜色，${limit('outfit')}
 - 在做什么、什么动作：action 写此刻在做什么、身体姿势（站 / 坐 / 跪 / 蹲 / 躺）、手在做什么，${limit('action')}；不要只写 dynamic pose 这类笼统的词，也不要逐个肢体罗列
-- 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字，写 a young man、an old woman 这类称呼）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
+- 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字，写 a young man、an old woman 这类称呼）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}，其中要有 ta 此刻的表情；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
 - 大概的环境：scene 只写时代或风格 + 地点类型，例如 ${story.scene}，${limit('scene')}；不要写楼层（第几楼、几层、xx 楼）、门牌号、地名、建筑名，也不要罗列家具和摆设
 - camera 写一个景别（${text.camera}），${limit('camera')}；lighting 没有特别的光线就写 ""
 - prompt（只在要求写 prompt 时）：不算角色设定的外貌，${limit('prompt')}；同样只写上面这几项
@@ -576,10 +639,14 @@ export function fingerprint(text) {
     return `${text.length}:${hash.toString(16)}`;
 }
 
-/** Earlier built-in story prompts (up to v1.23, v1.24; Anima's also v1.25 to v1.38, the short one). */
+/**
+ * Earlier built-in story prompts: up to v1.23, v1.24, and the ones up to v1.78 (Krea 2's short one of v1.25; Anima's
+ * short one of v1.25 to v1.38 and its tag list of v1.39; MOSS-Image's), before the face got its room (v1.79).
+ */
 const PREVIOUS_STORY = {
-    krea2: ['807:cda41aea', '1532:d6d556eb'],
-    anima: ['939:558892a3', '1641:584cb314', '1712:c9dcdba5'],
+    krea2: ['807:cda41aea', '1532:d6d556eb', '1447:f2798d64'],
+    anima: ['939:558892a3', '1641:584cb314', '1712:c9dcdba5', '2228:d8c2708c'],
+    moss: ['1460:9494c87e'],
 };
 
 /** Whether a story preset still has an earlier built-in prompt nobody edited (it is upgraded, see migrateSettings). */

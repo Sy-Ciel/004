@@ -16,6 +16,14 @@ const FIELD_ALIASES = {
     安全分级: 'rating', 分级: 'rating',
 };
 
+/**
+ * Whether a preset lets the people who share the scene with the target into the picture (NPCs too): the default —
+ * only a preset that switched it off keeps to the target. (A preset saved before the switch existed has none.)
+ */
+export function allowsOthers(preset) {
+    return !!preset && preset.allowOthers !== false;
+}
+
 export function promptMode() {
     return getSettings().promptMode === 'ai' ? 'ai' : 'fixed';
 }

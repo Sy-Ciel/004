@@ -11,7 +11,7 @@ import { openRouterWebsite, plugConnection, plugModel, plugRequest } from './plu
 import { ReplyScanner } from './partial.js';
 import { readStream, streamError } from './stream.js';
 import { callVertex } from './vertex.js';
-import { activeParserPreset, extraFieldRules, outputRules, parseFixedFields, presetResolution, promptMode, sceneLimit } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, extraFieldRules, outputRules, parseFixedFields, presetResolution, promptMode, sceneLimit } from './parserPresets.js';
 import { negativeCounts } from './renderProfiles.js';
 import { ASPECT_RATIOS, baseSize, parseAspect, parserPicksAspect, sizeAspect } from './resolution.js';
 import { describeThinking, profileThinking, thinkingBody, thinkingMaxTokens, thinkingOmits } from './thinking.js';
@@ -242,7 +242,7 @@ function statusBarBlock(found) {
     if (!found) return '';
     return `【正文状态栏（写正文的 AI 总结的本楼结束时的状态，重点参考）】
 ${found.text}
-这是写正文的 AI 对本楼结束时角色状态的总结：穿着、动作、状态、心情以它为准，翻译成英文、补成具体的视觉描写写进对应字段；正文只用来补充细节。状态栏写的不是目标角色时，只作参考。`;
+这是写正文的 AI 对本楼结束时角色状态的总结：穿着、动作、状态、心情以它为准，翻译成英文、补成具体的视觉描写写进对应字段（心情要落到脸上：眉眼、嘴、视线是什么样）；正文只用来补充细节。状态栏写的不是目标角色时，只作参考。`;
 }
 
 /**
@@ -540,7 +540,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
     // One page written again (🔄 on it) is one page.
     const comic = isComicPreset(preset) ? { panels: comicPanels(preset), pages: focus ? 1 : comicPages(preset), dialogue: preset.dialogue !== false } : null;
     const mode = comic ? 'ai' : promptMode();
-    const allowOthers = !!preset.allowOthers;
+    const allowOthers = allowsOthers(preset);
     // The parser writes the picture's negative prompt too (Anima: a real negative prompt at CFG 4) — not at CFG 1,
     // where the sampler does not use a negative prompt (the target's render profile may set its own CFG).
     const negative = !!settings.parserNegative && negativeCounts(target.preset);
@@ -1362,7 +1362,7 @@ export async function buildReplyInstruction() {
     // 漫画模式: a block is one page.
     const comic = comicPreset ? { panels: comicPanels(preset), pages: 1, dialogue: preset.dialogue !== false } : null;
     const mode = comic ? 'ai' : promptMode();
-    const allowOthers = !!preset.allowOthers;
+    const allowOthers = allowsOthers(preset);
     // Not at CFG 1: the sampler does not use a negative prompt then, so the main AI is not asked for one.
     const negative = !!settings.parserNegative && negativeCounts(target.preset);
     const absent = settings.absentFallback !== false ? { auto: !!target.auto } : null;
@@ -1408,6 +1408,13 @@ export async function buildReplyInstruction() {
     const reference = [`【目标角色】${vars.target}`, vars.appearance, vars.candidates, vars.fixed_fields, `【上一次状态】\n${vars.last_state}`, vars.prev_outputs, vars.user_hints]
         .filter(Boolean).join('\n\n');
     const what = comic ? '一页漫画' : '一张图';
+    // The faces: the writer of the story knows best what everyone feels at that moment, and who feels it.
+    const others = comic
+        ? '每一格里每个人的表情各写各的，写在 ta 自己那一项里'
+        : allowOthers
+            ? '主角的表情写在 expression；这一刻和主角同场的人（没有预设的 NPC 也算）默认一起画进来，写在 others 里，每个人的表情写在 ta 自己的那一段'
+            : '';
+    const faces = `- 表情要写活${others ? '，而且不要安错人' : ''}：这一段里每个人此刻是什么情绪、冲着谁，你最清楚——把它写成脸上看得见的样子（眉毛、眼睛、视线、嘴、脸颊），不要用 smiling、calm 这种一个词带过${others ? `；${others}，谁的表情就是谁的，不要把一个人的表情写到另一个人身上` : ''}。每个块按它画的那一刻写，前后两个块情绪变了，表情就要跟着变（具体写法见下面要求里的「${comic ? '漫画分镜' : '表情'}」）`;
     const count = limit > 1
         ? `- 一楼最多 ${limit} 个块。正文里时间、地点或画面明显变化时，在每一段写完的地方各写一个块；整楼都是同一个时间、同一个地方就只写一个，放在正文最后。最后一个块画的是这一楼结束时的样子\n- 每个块再加一个 label 字段：几个字说明这${comic ? '一页' : '张图'}画的是哪一段（例如 "清晨·门口"）`
         : `- 只写一个块，放在正文最后，画这一楼结束时的样子`;
@@ -1422,6 +1429,7 @@ export async function buildReplyInstruction() {
 
 ${count}
 - 块里只放一个 JSON 对象，不要代码块标记，不要解释；每个块都单独写全，不要写「同上」
+${faces}
 - 正文照常写：不要在正文里提到配图块，也不要因为它改变正文的写法、长度和节奏
 - 图的位置就是块的位置：不要写 place、start、earlier_scenes 这些字段
 - 这一楼没有能画的内容时，可以不写块
