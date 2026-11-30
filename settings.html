@@ -138,7 +138,7 @@
                     <label class="checkbox_label"><input type="checkbox" data-ctp="includeFirstMessage"><span>开场白也自动配图</span></label>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="regenOnContinue"><span>「继续」后重新生成（否则已有图片的楼层不再生成）</span></label>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="skipBadReplies"><span>正文被截断、被安全检查拦截、提示词被过滤时不自动配图 <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
-                    <div class="ctp-help">酒馆不记录回复是怎么结束的，所以看回复本身：&lt;game&gt;（「解析内容」里设的正文标签）、<code>```</code> 代码块或状态栏开了头没写完，或者写满了「最大回复长度」、停在句子中间，算被截断；回复里是接口 / 反代的拦截提示（PROHIBITED_CONTENT、content_filter、Content Exists Risk、blockReason 等），或者没有正文、只有一小段「抱歉，我无法……」「内容违规 / 被过滤」之类的话，算被拦截。这样的楼层不自动配图，会弹提示；点「继续」把回复写完后会重新判断。手动生成照常。</div>
+                    <div class="ctp-help">酒馆不记录回复是怎么结束的，所以看回复本身：&lt;game&gt;（「解析内容」里设的正文标签）、<code>```</code> 代码块或状态栏开了头没写完，或者写满了「最大回复长度」、停在句子中间，算被截断；回复里是接口 / 反代的拦截提示（PROHIBITED_CONTENT、content_filter、Content Exists Risk、blockReason 等），或者没有正文、只有一小段「抱歉，我无法……」「内容违规 / 被过滤」之类的话，算被拦截。这样的楼层不请求解析模型、不自动配图，会弹提示；点「继续」把回复写完后会重新判断。手动生成照常。<br>这个判断是看回复本身猜的，可能误判（正文其实写完了，只是漏了结束标签之类），所以它不会取消已经在画的图：开着「提示词和正文一起出」时，正文里已经写好的配图提示词照常出图，弹的提示会写明是哪一条判成了截断；一个写完的配图块都没有才不配图。这样配了图的楼层，再点「继续」写完后会按完整的正文重新配图。</div>
 
                     <h4>一楼画几张、画谁</h4>
                     <div class="ctp-row ctp-wrap-row ctp-center-row">

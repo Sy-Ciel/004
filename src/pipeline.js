@@ -623,6 +623,8 @@ function imageFolder() {
  * @param {{ width: number, height: number }} [options.canvas] Edit mode: the size the prompt was drawn at (a JSON
  *   layout's boxes are fitted to the size it is drawn at now)
  * @param {boolean} [options.force] Tell the parser not to skip
+ * @param {string} [options.replyProblem] 提示词和正文一起出: what 自动配图 found wrong with the reply (it looks cut
+ *   off or blocked) while it still has picture blocks, which are drawn all the same
  * @param {number} [options.scene] 多张图: with reroll / edit, redraw only this picture of the version (-1 = the end)
  * @param {number} [options.version] The version that picture belongs to (default: the shown one)
  */
@@ -1582,11 +1584,15 @@ function earlyDrawing(message, modelMode, parserPrompt, chosen, force, line, ove
 /**
  * 提示词和正文一起出: the floor's pictures from the main AI's own blocks, without asking a parser model. While its
  * reply is still streaming in, each complete block goes to ComfyUI at once (边解析边出图); the whole reply has the last
- * word. A reply that was stopped gets no pictures; one cut off or blocked neither, when the floor was started by
- * 自动配图 (as it checks every reply).
+ * word. A reply that was stopped gets no pictures. One that looks cut off or blocked (replyCheck.js reads that off
+ * the reply itself and can be wrong about a reply that is all there) keeps its pictures: the blocks that are written
+ * are drawn, nothing being asked of a parser model that a broken reply would waste; it is only said and noted
+ * (data.replyCut, so that 「继续」 finishing the reply draws the floor again).
+ * @param {string} [options.problem] what 自动配图 found wrong with the finished reply (a floor not started while it
+ *   streamed in)
  * @returns {Promise<object>} the parse, as the parser's reply is read (see readReplyPictures)
  */
-async function readReply(message, job, data, parserPrompt, chosen, modelMode, { auto, force, line, seedOf }) {
+async function readReply(message, job, data, parserPrompt, chosen, modelMode, { auto, force, line, seedOf, problem = '' }) {
     const settings = getSettings();
     const signal = job.controller.signal;
     const comic = !!parserPrompt.comic;
@@ -1659,14 +1665,8 @@ async function readReply(message, job, data, parserPrompt, chosen, modelMode, { 
         const streamed = written(ended.text);
         for (let waited = 0; waited < 2000 && written(swipeText(message, job.swipeId)) < streamed; waited += 50) await sleep(50, signal);
         if (written(swipeText(message, job.swipeId)) < streamed) finalText = ended.text;
-        if (auto && !force && settings.skipBadReplies !== false) {
-            const problem = await replyProblem(message);
-            if (problem) {
-                const error = new Error(problem);
-                error.replyProblem = true;
-                throw error;
-            }
-        }
+        // What 自动配图 checks of every reply. The pictures under way are kept whatever it finds.
+        if (auto && !force && settings.skipBadReplies !== false) problem = await replyProblem(message);
     }
     const text = finalText ?? swipeText(message, job.swipeId);
     const blocks = findPromptBlocks(text).filter(block => block.complete);
@@ -1674,10 +1674,18 @@ async function readReply(message, job, data, parserPrompt, chosen, modelMode, { 
     data.parserReasoning = '';
     data.parserFinish = '';
     const parsed = readReplyPictures(message, text, { comic });
+    const floor = ctx().chat.indexOf(message);
+    if (problem) {
+        data.replyCut = problem;
+        data.debug.notes.push(`${problem}（按正文本身判断的，可能不准）：${parsed ? '已经写好的配图提示词照常出图' : '正文里没有能用的配图提示词块'}；正文确实没写完的话，点「继续」写完后会重新配图`);
+        if (parsed) toastr.info(`#${floor} ${problem}：已经写好的配图提示词照常出图。正文确实没写完的话，点「继续」写完后会重新配图。`, 'ComfyUI 角色配图', { timeOut: 6000 });
+        else toastr.info(`#${floor} ${problem}，正文里没有能用的配图提示词块，这一楼没有配图。点「继续」写完后会重新判断。`, 'ComfyUI 角色配图', { timeOut: 6000 });
+    }
     if (parsed) return parsed;
+    if (problem && !force) return { skip: true, reason: `${problem}，没有能用的配图提示词块` };
     // Said, not only noted: the main AI not writing them is what to look at.
     const why = sent?.active && !sent.included ? '（这次发给正文 AI 的请求里没有找到配图说明）' : '';
-    if (!force) toastr.info(`#${ctx().chat.indexOf(message)} 正文 AI 没有写${blocks.length ? '能读出来的' : ''}配图提示词块，这一楼没有配图${why}。可以重新生成这一楼。`, 'ComfyUI 角色配图', { timeOut: 8000 });
+    if (!force) toastr.info(`#${floor} 正文 AI 没有写${blocks.length ? '能读出来的' : ''}配图提示词块，这一楼没有配图${why}。可以重新生成这一楼。`, 'ComfyUI 角色配图', { timeOut: 8000 });
     if (force) {
         const error = new Error('这一楼的正文里没有能用的配图提示词块（正文 AI 没写，或者写的不是 JSON）。可以重新生成这一楼，或者关掉「提示词和正文一起出」改用解析模型');
         error.fromReply = true;
@@ -1768,6 +1776,8 @@ async function runJobInMode(message, job, options, ratingNote) {
             delete data.promptEdited;
             if (again && otherMode) data.debug.notes.push(`这一楼上次是 ${modeLabel(floorMode(previous))} 模式画的，已按 ${modeLabel(modelMode)} 模式重新解析`);
             setStage(job, message, 'parsing', '正在解析角色状态…');
+            // (Whether the reply looked cut off is found out again each time the floor is read.)
+            delete data.replyCut;
             const target = resolveTarget(message, options.target);
             // Recorded before the request so a failed floor still shows who it was for.
             applyTarget(data, target);
@@ -1776,7 +1786,7 @@ async function runJobInMode(message, job, options, ratingNote) {
             const parserPrompt = inline ? replyParserPrompt(target) : await buildParserPrompt(mesId, target);
             let parsed;
             if (inline) {
-                parsed = await readReply(message, job, data, parserPrompt, target, modelMode, { auto: !!options.auto, force, line, seedOf });
+                parsed = await readReply(message, job, data, parserPrompt, target, modelMode, { auto: !!options.auto, force, line, seedOf, problem: String(options.replyProblem ?? '') });
             } else {
                 if (force) parserPrompt.user += FORCE_NOTE;
                 // 边解析边出图: the pictures the reply settles while it streams in go to ComfyUI at once.
@@ -1940,11 +1950,6 @@ async function runJobInMode(message, job, options, ratingNote) {
         queueUpscales(message, job.swipeId, data.images.at(-1));
         log(`#${mesId} 完成`, data);
     } catch (error) {
-        // 提示词和正文一起出: a reply that came out cut off or blocked gets no picture, as 自动配图 would decide.
-        if (error?.replyProblem) {
-            toastr.info(`${error.message}，没有自动配图。需要的话可以手动生成。`, 'ComfyUI 角色配图', { timeOut: 5000 });
-            return;
-        }
         if (isAbortError(error)) {
             toastr.info(error.modeChanged || currentMode() !== modelMode ? '切换了模型模式，已取消这次配图' : '已取消配图');
             return;

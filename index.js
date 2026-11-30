@@ -67,7 +67,8 @@ function autoBlocked(mesId, type) {
     // Any earlier result (image, error or skip) means this floor was already handled; only an explicit
     // "continue" with the regenerate option asks for a new version.
     const existing = getMessageData(message);
-    if (existing && !(type === 'continue' && settings.regenOnContinue)) return '这一楼已经处理过（有图、报过错或跳过过）';
+    // (A floor drawn from a reply that looked cut off is drawn again once 「继续」 has finished the reply.)
+    if (existing && !(type === 'continue' && (settings.regenOnContinue || existing.replyCut))) return '这一楼已经处理过（有图、报过错或跳过过）';
 
     // Drawing instructions always get a picture, even between "every N floors".
     const hasHints = pendingHints(mesId).length > 0;
@@ -84,8 +85,10 @@ async function maybeAutoGenerate(mesId, type) {
     const message = chat[mesId];
     const existing = getMessageData(message);
 
-    // 正文截断、安全检查、提示词过滤: a reply that was cut off or blocked gets no picture (after 「继续」 finishes it,
-    // it is checked again).
+    // 正文截断、安全检查、提示词过滤: a reply that looks cut off or blocked is not handed to the parser model (after
+    // 「继续」 finishes it, it is checked again). The check reads the reply itself and can be wrong about one that is all
+    // there, so it never costs more than that: with 提示词和正文一起出 the picture blocks the reply does have are drawn.
+    let cut = '';
     if (settings.skipBadReplies !== false) {
         const swipeId = message.swipe_id ?? 0;
         const modelMode = currentMode();
@@ -97,14 +100,18 @@ async function maybeAutoGenerate(mesId, type) {
         if (current !== chat || current[mesId] !== message || mesId !== current.length - 1) return;
         if ((message.swipe_id ?? 0) !== swipeId || getJob(message) || getMessageData(message) !== existing) return;
         if (problem) {
-            log(`#${mesId} ${problem}，不自动配图`);
-            toastr.info(`#${mesId} ${problem}，没有自动配图。需要的话可以手动生成。`, 'ComfyUI 角色配图', { timeOut: 5000 });
-            return;
+            const inline = promptsInReply(settings);
+            if (!inline || !findPromptBlocks(message.mes).some(block => block.complete)) {
+                log(`#${mesId} ${problem}，不自动配图`);
+                toastr.info(`#${mesId} ${problem}，${inline ? '正文里也没有写完的配图提示词块，这一楼没有配图。点「继续」写完后会重新判断。' : '没有请求解析模型，这一楼没有自动配图。需要的话可以手动生成。'}`, 'ComfyUI 角色配图', { timeOut: 5000 });
+                return;
+            }
+            cut = problem;
         }
     }
 
-    log(`自动配图 #${mesId} (${type ?? 'normal'})`);
-    enqueue(mesId, { mode: 'reparse', auto: true });
+    log(`自动配图 #${mesId} (${type ?? 'normal'})${cut ? `：${cut}，照常按写好的配图提示词出图` : ''}`);
+    enqueue(mesId, { mode: 'reparse', auto: true, ...(cut ? { replyProblem: cut } : {}) });
 }
 
 /** The type of the generation whose reply is streaming in (see onReplyToken). */
