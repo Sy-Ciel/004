@@ -91,6 +91,7 @@
                 <div class="ctp-checks">
                     <label class="checkbox_label" title="总开关：关掉后不再生成新图，已有的图照常显示"><input type="checkbox" data-ctp="enabled"><span>启用</span></label>
                     <label class="checkbox_label" title="AI 每次回复后自动解析并出图（细则在「配图规则」里）"><input type="checkbox" data-ctp="autoGenerate"><span>AI 回复后自动配图</span></label>
+                    <label class="checkbox_label" title="打开后不向 ComfyUI 发送任何东西（自动配图和各个生成按钮都不画）。开着「提示词和正文一起出」时，正文 AI 照常在回复里写配图提示词，以后关掉这一项，点那一楼的生成按钮就能按写好的提示词画；没开「提示词和正文一起出」时，效果和关掉「启用」一样。魔杖菜单里也有这个开关"><input type="checkbox" data-ctp="promptOnly"><span>只写提示词，不出图</span></label>
                     <label class="checkbox_label" title="图片下显示每楼提示词，并记录解析模型的完整输入和最终工作流（每张图的 🐞）"><input type="checkbox" data-ctp="debug"><span>调试模式</span></label>
                     <label class="checkbox_label" title="每次请求解析模型之前，先弹出要发送的完整内容，可以检查、修改，再决定发送或取消"><input type="checkbox" data-ctp="reviewParserInput"><span>发送前检查解析输入</span></label>
                 </div>
@@ -212,7 +213,7 @@
                             <option value="none">不显示</option>
                         </select>
                     </label>
-                    <div class="ctp-help">一键开关就是最上面的「启用」，聊天时不用打开设置就能开关配图。默认在输入框左边的魔杖 🪄 菜单里：点魔杖，再点「ComfyUI 配图：开 / 关」。也可以放在输入框左边当一个 🖼 按钮（一点就开关，但容易误触；带斜杠、变暗 = 关着）。关掉后不再生成新图（自动配图和各个生成按钮都不画），也不给正文 AI 加状态栏、画面分级的要求，正在进行的配图会取消；已有的图照常显示，可以翻看、删除。斜杠命令 <code>/ctimg-enable on|off</code> 也能开关（可以做成快速回复按钮）。</div>
+                    <div class="ctp-help">一键开关就是最上面的「启用」，聊天时不用打开设置就能开关配图。默认在输入框左边的魔杖 🪄 菜单里：点魔杖，再点「ComfyUI 配图：开 / 关」。也可以放在输入框左边当一个 🖼 按钮（一点就开关，但容易误触；带斜杠、变暗 = 关着）。关掉后不再生成新图（自动配图和各个生成按钮都不画），也不给正文 AI 加状态栏、画面分级的要求，正在进行的配图会取消；已有的图照常显示，可以翻看、删除。斜杠命令 <code>/ctimg-enable on|off</code> 也能开关（可以做成快速回复按钮）。<br>魔杖菜单里还有第二个开关「<b>只写提示词，不出图</b>」（就是最上面的同名勾选框；选「不显示」时两个都不显示）：打开后不向 ComfyUI 发送任何东西，自动配图和各个生成按钮都不画，正在进行的配图会取消。开着「提示词和正文一起出」时，正文 AI 照常在回复里写配图提示词（块照样隐藏），以后想画哪一楼，关掉这一项再点那一楼的生成按钮，就按当时写好的提示词画，不用重新写；没开「提示词和正文一起出」时没有谁写提示词，效果和关闭配图一样（不请求解析模型，也不给正文 AI 加状态栏、画面分级的要求）。斜杠命令 <code>/ctimg-hold on|off</code>。</div>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="quickRegenButton"><span>在每条回复的按钮栏显示「重新生成配图」按钮 <i class="fa-solid fa-image"></i> <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
                     <div class="ctp-help">按钮在回复的 ✏️ 旁边（鼠标移到消息上时出现），点一下就重新解析这一楼并出图（还没有图的楼层就是生成），和 🔄「全部重新解析」一样，结果作为新版本保留旧图。关掉后这个按钮只在消息的「…」菜单里。</div>
                     <small class="ctp-hint">这一节所有模型模式共用（开了「每个用户人设使用独立档案」时每个人设各有一份）。图片和提示词只存在消息的扩展数据里，不写进正文，正文 AI 看不到。</small>

@@ -187,6 +187,23 @@ export function getSettings() {
     return all[MODULE];
 }
 
+/**
+ * Whether pictures are made right now: 「启用」 on, and not 只写提示词，不出图 (which keeps everything away from
+ * ComfyUI, whichever button asks).
+ */
+export function drawingOn(settings = getSettings()) {
+    return !!settings.enabled && !settings.promptOnly;
+}
+
+/**
+ * Whether the main AI gets the extension's instructions (its picture blocks, the status bar, the picture rating):
+ * 「启用」 on — and, with 只写提示词，不出图, only while it writes the pictures' prompts itself (提示词和正文一起出).
+ * Without that nobody writes a prompt, and the switch is the same as 「启用」 off.
+ */
+export function mainPromptOn(settings = getSettings()) {
+    return !!settings.enabled && (!settings.promptOnly || !!settings.parser?.inReply);
+}
+
 export function saveSettings() {
     ctx().saveSettingsDebounced();
 }

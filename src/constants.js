@@ -488,6 +488,11 @@ export const DEFAULT_SETTINGS = {
     paramPresetId: '',
     /** 一键开关 for 「启用」: 'wand' (in the wand menu) | 'input' (a 🖼 button left of the chat input) | 'none'; see quickToggle.js. */
     quickTogglePlace: 'wand',
+    /**
+     * 只写提示词，不出图 (the wand menu's second switch): nothing is sent to ComfyUI. With 提示词和正文一起出 the main
+     * AI goes on writing its picture blocks, to be drawn later; without it this is 「启用」 off (see drawingOn).
+     */
+    promptOnly: false,
     /** Words every prompt of this mode starts with (e.g. a style LoRA's trigger); the parser is told about them. */
     triggerWords: '',
     /** Anima only: prompts in English sentences instead of Danbooru tags (see modes.js promptStyle). */

@@ -26,6 +26,7 @@ import {
     getMessageData,
     getSettings,
     isAbortError,
+    mainPromptOn,
     plainText,
     resolveMacros,
     settingsError,
@@ -1498,7 +1499,8 @@ export function replyInstructionMacro() {
         return replyInstruction;
     }
     const settings = getSettings();
-    if (settings.enabled && !promptsInReply(settings)) {
+    // (Not with 只写提示词，不出图 and no 提示词和正文一起出: that is 「启用」 off.)
+    if (mainPromptOn(settings) && !promptsInReply(settings)) {
         warnOnce('off', '预设里写了 {{comfyRules}}，但「配图规则」里的「提示词和正文一起出」没有打开：配图说明没有发给正文 AI，配图照常由解析模型写（正文写完后会单独请求一次解析模型）。要让正文 AI 自己写提示词，请打开这个开关。');
     }
     return '';

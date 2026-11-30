@@ -17,6 +17,7 @@ import { cfgSchedule, describeCfgSchedule } from './cfgStages.js';
 import { findPresetById, presetForName, resolveTarget, settleAutoTarget, substituteTarget } from './targets.js';
 import {
     ctx,
+    drawingOn,
     errorMessage,
     getSettings,
     isAbortError,
@@ -483,7 +484,7 @@ export function cancelUpscales() {
 
 /** The open chat's pictures still waiting for the upscale model get in line again (chat opened, page reloaded, 配图 on). */
 export function resumeUpscales() {
-    if (!getSettings().enabled) return;
+    if (!drawingOn()) return;
     for (const message of ctx().chat ?? []) {
         if (!message) continue;
         const swipeId = message.swipe_id ?? 0;
@@ -631,6 +632,13 @@ export function enqueue(mesId, options = {}) {
     // 「启用」 off (the 🖼 switch by the chat input): no picture at all, whichever button asked for it.
     if (!getSettings().enabled) {
         toastr.info('配图已关闭。点输入框左边的 🖼 开关（或设置里的「启用」）打开后再生成。', 'ComfyUI 角色配图');
+        return Promise.resolve();
+    }
+    // 只写提示词，不出图: nothing goes to ComfyUI (the main AI's picture blocks stay in its replies, for later).
+    if (getSettings().promptOnly) {
+        toastr.info(promptsInReply()
+            ? '现在是「只写提示词，不出图」：正文 AI 照常写配图提示词，但不发给 ComfyUI。想画图，先在输入框旁边的魔杖菜单里把它关掉，再点这一楼的生成按钮（会按这一楼写好的提示词画）。'
+            : '「只写提示词，不出图」开着，但没有打开「提示词和正文一起出」：现在和关闭配图一样。想画图，先在输入框旁边的魔杖菜单里把它关掉。', 'ComfyUI 角色配图', { timeOut: 6000 });
         return Promise.resolve();
     }
     if (jobs.has(message)) {

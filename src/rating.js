@@ -4,7 +4,7 @@
  * HTML comments are not shown in the chat and never reach the parser (plainText drops them).
  */
 import { MODEL_ANIMA, MODEL_KREA2 } from './constants.js';
-import { ctx, getSettings } from './utils.js';
+import { ctx, getSettings, mainPromptOn } from './utils.js';
 
 const PROMPT_KEY = 'comfy_portrait_rating';
 // SillyTavern's extension_prompt_types.IN_CHAT and extension_prompt_roles.SYSTEM
@@ -21,7 +21,7 @@ export function updateRatingPrompt(type) {
     const { setExtensionPrompt } = ctx();
     if (typeof setExtensionPrompt !== 'function') return;
     const settings = getSettings();
-    const active = settings.enabled && settings.autoModelByRating && !['quiet', 'impersonate'].includes(type);
+    const active = mainPromptOn(settings) && settings.autoModelByRating && !['quiet', 'impersonate'].includes(type);
     setExtensionPrompt(PROMPT_KEY, active ? RATING_INSTRUCTION : '', IN_CHAT, 0, false, ROLE_SYSTEM);
 }
 

@@ -189,6 +189,9 @@ function onSettingChanged(path) {
     if (path === 'quickTogglePlace') updateQuickToggle();
     // Off stops pictures in the making too, as the 🖼 switch by the chat input does.
     if (path === 'enabled' && applyEnabled()) toastr.info('配图已关闭，正在进行的配图已取消', 'ComfyUI 角色配图');
+    // 只写提示词，不出图 stops them too; what it does depends on who writes the prompts.
+    if (path === 'promptOnly' && applyEnabled()) toastr.info('现在不出图，正在进行的配图已取消', 'ComfyUI 角色配图');
+    if (path === 'parser.inReply') updateQuickToggle();
     if (path === 'parser.source') updateSourceVisibility();
     if (path.startsWith('parser.')) {
         updateThinkingHint();
@@ -1291,6 +1294,7 @@ async function resetAllSettings() {
     // all modes are reset.
     if (!keep('reset-other')) {
         fresh.enabled = settings.enabled;
+        fresh.promptOnly = settings.promptOnly;
         fresh.autoModelByRating = settings.autoModelByRating;
         fresh.placeInStory = settings.placeInStory;
         fresh.panelAlsoInMessage = settings.panelAlsoInMessage;

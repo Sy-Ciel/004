@@ -9,7 +9,7 @@ import { currentIndex, removePicture } from './src/markup.js';
 import { onLayoutChange, renderAll, renderMessage } from './src/render.js';
 import { updateRatingPrompt } from './src/rating.js';
 import { replyProblem } from './src/replyCheck.js';
-import { setEnabled, updateQuickToggle } from './src/quickToggle.js';
+import { setEnabled, setPromptOnly, updateQuickToggle } from './src/quickToggle.js';
 import { updateStatusPrompt } from './src/statusBar.js';
 import { BLOCK_LABEL, findPromptBlocks, promptsInReply, replyBlockWritten, replyGenerationEnded, replyRendered, replyStarted, replyStopped, replyToken, stillStreaming, stripOldBlocks, stripOldBlocksText } from './src/inReply.js';
 import { REPLY_MACRO, dropAutomaticInstruction, dropAutomaticInstructionText, noteInstructionSent, replyInstructionMacro, updateReplyPrompt } from './src/parser.js';
@@ -49,6 +49,7 @@ function isGreetingFloor(mesId) {
 function autoBlocked(mesId, type) {
     const settings = getSettings();
     if (!settings.enabled) return '配图是关着的';
+    if (settings.promptOnly) return '「只写提示词，不出图」开着';
     if (!settings.autoGenerate) return '「自动配图」没有打开';
     const chat = ctx().chat;
     const message = chat[mesId];
@@ -576,6 +577,19 @@ function registerSlashCommands() {
             const wanted = String(value || '').trim().toLowerCase();
             setEnabled(wanted ? ['on', 'true', '1', '开'].includes(wanted) : !getSettings().enabled);
             return String(getSettings().enabled);
+        },
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'ctimg-hold',
+        helpString: '开关「只写提示词，不出图」（魔杖菜单里的第二个开关）：on / off，不带参数则切换。打开后不向 ComfyUI 发送任何东西；开着「提示词和正文一起出」时正文 AI 照常写配图提示词，否则和关闭配图一样。',
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ description: 'on / off', typeList: [ARGUMENT_TYPE.STRING], isRequired: false }),
+        ],
+        callback: async (_args, value) => {
+            const wanted = String(value || '').trim().toLowerCase();
+            setPromptOnly(wanted ? ['on', 'true', '1', '开'].includes(wanted) : !getSettings().promptOnly);
+            return String(!!getSettings().promptOnly);
         },
     }));
 

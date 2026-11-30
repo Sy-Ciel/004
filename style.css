@@ -1084,11 +1084,17 @@
 }
 
 /* 一键开关 (quickToggle.js) in the wand menu: a switch, in the theme's accent colour when pictures are on. */
-#ctp_wand_toggle.ctp-on > .extensionsMenuExtensionButton {
+#ctp_wand_toggle.ctp-on > .extensionsMenuExtensionButton,
+#ctp_wand_hold.ctp-on > .extensionsMenuExtensionButton {
     color: var(--SmartThemeQuoteColor);
 }
-#ctp_wand_toggle.ctp-off > .extensionsMenuExtensionButton {
+#ctp_wand_toggle.ctp-off > .extensionsMenuExtensionButton,
+#ctp_wand_hold.ctp-off > .extensionsMenuExtensionButton {
     opacity: 0.6;
+}
+/* 只写提示词，不出图 while 配图 is off altogether: nothing for it to do. */
+#ctp_wand_hold.ctp-idle {
+    opacity: 0.55;
 }
 
 /* 一键开关 as a button left of the chat input next to the wand; sized like its neighbours by SillyTavern's
