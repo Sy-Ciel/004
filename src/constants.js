@@ -576,6 +576,11 @@ export const DEFAULT_SETTINGS = {
         maxScenes: 3,
         /** MOSS-Image: the parser also reads a few sections of Moeblack's MOSS-Image prompt skill (see mossSkill.js). */
         mossSkill: true,
+        /**
+         * MOSS-Image, bbox 版面: pictures laid out in MOSS-Image's JSON layout, a box (bbox) for every person —
+         * 'off' | 'others' (pictures with other people in them) | 'always' (any with someone in it); see layoutWhen.
+         */
+        mossLayout: 'off',
         /** 最前面的内容: text that opens every parser request, before the parser preset's System prompt. */
         prelude: '',
         /** 用工具调用返回结果: the independent API's model calls the submit_picture tool (see parserTool.js). */

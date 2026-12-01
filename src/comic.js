@@ -4,6 +4,9 @@
  * percentages of the page. This checks it and turns it into the prompt, whose boxes are pixels around the canvas
  * centre ("abs_centralized", [y_min, x_min, y_max, x_max], see OpenMOSS's user guide), and fits such a prompt to
  * another canvas size. Pure functions, no imports.
+ *
+ * bbox 版面 (MOSS-Image, any picture preset): one picture written the same way — a summary and an item with a box
+ * for every person in it — so that everyone has a place, and a look and face, of their own (readLayoutPicture).
  */
 
 /** A hard limit that keeps the prompt well within what MOSS-Image reads (about 4K tokens). */
@@ -127,7 +130,7 @@ function flattenPanels(value) {
  * panels, an object that says it is a panel or takes up a good part of the page is one. An item without a usable
  * box takes the panel before it (items go panel by panel), else the whole page.
  */
-export function readComicPage(value) {
+export function readComicPage(value, { single = false } = {}) {
     if (!isObject(value)) return null;
     const source = Array.isArray(value.panels) && !Array.isArray(value.items) ? flattenPanels(value) : value;
     const summary = isObject(source.summary) ? source.summary : {};
@@ -139,6 +142,7 @@ export function readComicPage(value) {
             text: label === 'text' ? asWords(item.text ?? item.content) : '',
             raw: rawBox(item.bbox ?? item.box),
             marked: item.panel === true,
+            main: item.main === true || String(item.main).toLowerCase() === 'true',
         };
     }).filter(item => (item.label === 'text' ? item.text : item.caption));
     if (!entries.length) return null;
@@ -149,7 +153,8 @@ export function readComicPage(value) {
     // The canvas as declared, unless the items name several panels.
     const declared = String(summary.canvas ?? source.canvas ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
     const named = entries.filter(item => item.label === 'object' && (item.marked || PANEL_WORD.test(item.caption))).length;
-    const canvas = named > 1 || (declared !== 'single' && (declared === 'multi_panel' || entries.filter(panelLike).length > 1)) ? 'multi_panel' : 'single';
+    // (One picture, bbox 版面, has no panels whatever its objects are called.)
+    const canvas = !single && (named > 1 || (declared !== 'single' && (declared === 'multi_panel' || entries.filter(panelLike).length > 1))) ? 'multi_panel' : 'single';
     let panelBox = [0, 0, 100, 100];
     const items = entries.map(item => {
         const panel = canvas === 'multi_panel' && panelLike(item);
@@ -161,9 +166,31 @@ export function readComicPage(value) {
             ...(item.label === 'text' ? { text: item.text } : {}),
             box,
             ...(panel ? { panel: true } : {}),
+            ...(item.main && item.label === 'character' ? { main: true } : {}),
         };
     });
     return { caption: asText(summary.caption ?? source.caption), canvas, items };
+}
+
+/**
+ * bbox 版面: one picture the parser laid out — { kind: 'picture', caption, canvas: 'single', items } with a box in
+ * percent for every person (and the few things given one), or null when nobody in it has a place. The first person
+ * is the picture's main character unless another is marked (`main`).
+ */
+export function readLayoutPicture(value) {
+    const page = readComicPage(value, { single: true });
+    if (!page) return null;
+    const people = page.items.filter(item => item.label === 'character');
+    if (!people.length && !page.items.some(item => item.label === 'object')) return null;
+    if (people.length && !people.some(item => item.main)) people[0].main = true;
+    // (Only one of them is.)
+    people.filter(item => item.main).slice(1).forEach(item => delete item.main);
+    return { kind: 'picture', ...page };
+}
+
+/** Whether a page is one picture laid out with boxes (bbox 版面), not a comic page. */
+export function isLayoutPicture(page) {
+    return page?.kind === 'picture';
 }
 
 /** How many panels a page has (v1.45's pages list them; a layout names them "… panel"). */
@@ -190,9 +217,11 @@ function panelName([top, left, bottom, right], width, height) {
  * MOSS-Image's JSON layout of a page on a width × height canvas, as OpenMOSS's examples and the LoRA card write it:
  * the summary (`caption` is its description, the style and trigger words included) and the items in the parser's
  * order, boxes in pixels around the canvas centre. A panel that does not say where it is gets its place in front
- * ("Top-left vertical panel: …").
+ * ("Top-left vertical panel: …"). captions: the items' captions to use instead (bbox 版面: the main character's
+ * with its fixed looks).
  */
-export function comicLayout(page, { width, height, caption }) {
+export function comicLayout(page, { width, height, caption, captions = null }) {
+    const picture = isLayoutPicture(page);
     const canvas = page.canvas === 'single' ? 'single' : 'multi_panel';
     const pixels = ([top, left, bottom, right]) => [
         (top / 100 - 0.5) * height,
@@ -201,10 +230,11 @@ export function comicLayout(page, { width, height, caption }) {
         (right / 100 - 0.5) * width,
     ].map(Math.round);
     return {
-        summary: { meta: ['comic', canvas, 'digital_painting'], canvas, caption },
-        items: page.items.map(item => ({
+        // (bbox 版面: no meta, which would name a medium; the style is the prefix's and the LoRA's.)
+        summary: { ...(picture ? {} : { meta: ['comic', canvas, 'digital_painting'] }), canvas, caption },
+        items: page.items.map((item, index) => ({
             label: item.label,
-            caption: item.panel && !PANEL_WORD.test(item.caption) ? `${panelName(item.box, width, height)}: ${item.caption}` : item.caption,
+            caption: captions?.[index] ?? (item.panel && !PANEL_WORD.test(item.caption) ? `${panelName(item.box, width, height)}: ${item.caption}` : item.caption),
             ...(item.label === 'text' ? { text: item.text } : {}),
             bbox: pixels(item.box),
         })),

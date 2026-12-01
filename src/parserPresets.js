@@ -1,4 +1,4 @@
-import { PARSED_FIELDS } from './constants.js';
+import { MODEL_MOSS, PARSED_FIELDS } from './constants.js';
 import { currentMode, promptStyle } from './modes.js';
 import { buildOutputRules, builtinParserPresets, extraOnlyRules } from './parserPresetDefaults.js';
 import { getSettings, resolveMacros } from './utils.js';
@@ -28,8 +28,21 @@ export function promptMode() {
     return getSettings().promptMode === 'ai' ? 'ai' : 'fixed';
 }
 
-export function outputRules(mode, allowOthers = false, negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null) {
-    return buildOutputRules(mode === 'ai' ? 'ai' : 'fixed', allowOthers, promptStyle(), negative, aspect, scenes, place, absent, comic);
+export function outputRules(mode, allowOthers = false, negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null, layout = null) {
+    return buildOutputRules(mode === 'ai' ? 'ai' : 'fixed', allowOthers, promptStyle(), negative, aspect, scenes, place, absent, comic, layout);
+}
+
+/**
+ * bbox 版面 (MOSS-Image, the setting parser.mossLayout): which pictures a picture preset has laid out with a box for
+ * every person — 'others' (those with other people in them) or 'always' (any with someone in it) — or '' for none:
+ * another image model mode, a comic preset (which has a layout of its own), a preset with 固定内容 (fixed fields do
+ * not get into a layout), or 'others' with a preset that keeps to the target.
+ */
+export function layoutWhen(preset = activeParserPreset()) {
+    const when = getSettings().parser.mossLayout;
+    if (currentMode() !== MODEL_MOSS || !['others', 'always'].includes(when)) return '';
+    if (!preset || preset.comic === true || Object.keys(parseFixedFields(preset.fixedFields)).length) return '';
+    return when === 'others' && !allowsOthers(preset) ? '' : when;
 }
 
 /** Just the extra fields' rules (negative, aspect, earlier scenes, place, absent target), for custom system prompts that keep their own format. */

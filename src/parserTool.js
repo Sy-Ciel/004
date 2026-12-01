@@ -25,10 +25,10 @@ const PICTURE = {
     negative: text('反向提示词'),
 };
 
-/** 漫画模式: one page in MOSS-Image's JSON layout (summary + items). */
+/** 漫画模式: one page in MOSS-Image's JSON layout (summary + items); bbox 版面: one picture laid out the same way. */
 const LAYOUT = {
     type: 'object',
-    description: '漫画模式：这一页的 JSON 版面，照 System 里的格式示例写',
+    description: '漫画模式的一页，或者用 bbox 版面写的一张图：MOSS-Image 的 JSON 版面，照 System 里的格式示例写',
     properties: {
         summary: {
             type: 'object',
@@ -38,7 +38,7 @@ const LAYOUT = {
             type: 'array',
             items: {
                 type: 'object',
-                properties: { label: text('object / character / text'), caption: text(), text: text('文字框里的字'), bbox: { type: 'array', items: { type: 'number' } } },
+                properties: { label: text('object / character / text'), main: { type: 'boolean', description: 'bbox 版面：这一项是画面主角' }, caption: text(), text: text('文字框里的字'), bbox: { type: 'array', items: { type: 'number' } } },
             },
         },
     },
@@ -73,7 +73,7 @@ const TOOL = {
                     description: '多张图：前面几段各自的画面',
                     items: {
                         type: 'object',
-                        properties: { label: text(), start: text(), place: text(), absent: { type: 'boolean' }, target: text(), looks: text(), ...PICTURE },
+                        properties: { label: text(), start: text(), place: text(), absent: { type: 'boolean' }, target: text(), looks: text(), ...PICTURE, layout: LAYOUT },
                     },
                 },
                 layout: LAYOUT,

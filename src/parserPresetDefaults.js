@@ -91,6 +91,9 @@ const ANIMA_LIMITS = {
     prompt: { tags: 50, words: 120 },
 };
 
+/** The people of 漫画模式's format example (made up, like the café they are in). */
+const EXAMPLE_GIRL = 'a slender young woman with long straight black hair and amber eyes, wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt';
+
 function modelText(model) {
     return MODEL_TEXT[model] ?? MODEL_TEXT.krea2;
 }
@@ -204,6 +207,52 @@ function expressionRules(model, allowOthers, mode) {
     ].filter(Boolean).join('\n');
 }
 
+/**
+ * bbox 版面 (MOSS-Image): a picture laid out in MOSS-Image's own JSON layout — a summary and an item with a box
+ * (bbox) for every person — instead of the picture fields, so that everyone has a place of their own, and their
+ * looks, clothes and face stay their own. The boxes are asked for as percentages of the picture; the extension turns
+ * them into MOSS-Image's pixels around the centre (comic.js). The fields that keep one picture in line with the next
+ * (outfit, scene) are still written.
+ * @param {{ when: 'others' | 'always', width?: number, height?: number, aspect?: boolean }} layout when: only with
+ *   other people in the picture, or whenever someone is in it; width × height: the canvas, when known (aspect: the
+ *   writer picks its shape)
+ */
+function layoutRules(layout, mode, allowOthers) {
+    const when = layout.when === 'always'
+        ? '画面里有人的图都用版面写。只画场景、一个人都没有的图照常写 scene、camera、lighting，不写 layout'
+        : `这张图里除了主角还有别人同框时${allowOthers ? '（本来要写 others 的图）' : ''}，改用版面写。只有主角一个人、或者只画场景的图，照常写上面的字段，不写 layout`;
+    const shape = layout.width > layout.height ? '横版' : layout.width < layout.height ? '竖版' : '方形';
+    const canvas = layout.width && layout.height
+        ? `这张图的画布是 ${layout.width}×${layout.height}（${shape}）`
+        : layout.aspect ? '画布的形状就是你给这张图选的 aspect：先定 aspect，再按它排框' : '';
+    const main = mode === 'ai'
+        ? '主角那一项先照【角色设定】把外貌完整写上，再写此刻的穿着、动作姿势和表情'
+        : '主角那一项只写此刻的穿着、动作姿势和表情——外貌不用写，程序会把固定外貌加在这一项最前面';
+    return `版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。
+- 什么时候用：${when}
+- 用版面写的图：action、expression、demeanor、camera、lighting、others${mode === 'ai' ? '、prompt' : ''} 都写 ""，这些内容全部写进 layout；outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯
+- layout.summary.caption：整张图的英文描述，最多 60 个词：画面里有几个人、在做什么，地点、时间、光线，景别和机位。不要写画风词，不要写人名
+- layout.items：画面里看得见的每个人一项，"label": "character"，主角排在第一个，并加上 "main": true。每一项有 caption 和 bbox：
+  - caption：英文，最多 60 个词。${main}；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
+  - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边）；几个人的框按正文里的站位左右排开——谁在左、谁在右、谁靠前；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
+  - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
+- ${canvas ? `${canvas}。` : ''}程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
+- 一定要每个人都有 bbox；写不出合理的位置时，这张图就不要用版面，照常写字段`;
+}
+
+/** The example of a picture laid out with boxes (made up, like the café it is set in): two people. */
+function layoutExample(mode) {
+    const girl = mode === 'ai' ? `${EXAMPLE_GIRL[0].toUpperCase()}${EXAMPLE_GIRL.slice(1)}, ` : 'Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt, ';
+    return {
+        summary: { caption: 'Medium shot at eye level of two people at the open glass door of a small café on a rainy afternoon: a girl holds the door while a young man steps in from the rain, warm indoor light against the grey wet street behind him.' },
+        items: [
+            { label: 'character', main: true, caption: `${girl}holding the glass door open with one hand, a bright welcoming smile, eyes on the young man.`, bbox: [12, 50, 100, 94] },
+            { label: 'character', caption: 'A tall young man with short brown hair in a soaked dark grey jacket, closing a black umbrella as he steps inside, a relieved half-smile, looking at the girl.', bbox: [6, 8, 100, 50] },
+        ],
+    };
+}
+
 function promptRule(allowOthers, model) {
     if (model === 'anima-natural') {
         const order = allowOthers
@@ -257,12 +306,14 @@ function aspectRules(aspect) {
  * each earlier part as well, in `earlier_scenes`; the main fields stay the end of the floor.
  * @param {number} scenes Pictures per floor at most, the end of the floor included
  */
-function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = false, place = false, absent = false, rating = false) {
+function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = false, place = false, absent = false, rating = false, layout = false) {
     const fields = ['outfit', 'action', 'expression', 'demeanor', 'scene', 'camera', 'lighting'];
     if (allowOthers) fields.push('others');
     if (rating) fields.push('rating');
     if (mode === 'ai') fields.push('prompt');
     if (negative) fields.push('negative');
+    // bbox 版面: a part that is laid out carries its own layout.
+    if (layout) fields.push('用版面写的那一段的 layout');
     // Where each part's picture goes: the sentence it fits after (图片插在正文中间), else the part's opening words.
     // Where each part's picture goes, as a paragraph number of 【当前楼层】 (shown numbered [1], [2] …): the
     // paragraph it goes after (图片插在正文中间), else the paragraph the part begins with.
@@ -388,8 +439,6 @@ function layoutJson(example) {
     return `{"summary": ${JSON.stringify(example.summary)}, "items": [\n${example.items.map(item => JSON.stringify(item)).join(',\n')}\n]}`;
 }
 
-/** The people of 漫画模式's format example (made up, like the café they are in). */
-const EXAMPLE_GIRL = 'a slender young woman with long straight black hair and amber eyes, wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt';
 
 /** 漫画模式's format example: a page of 1, 2 or 3 panels, with or without words. */
 function comicExample(panels, dialogue) {
@@ -482,7 +531,7 @@ export function extraOnlyRules(model, negative = false, aspect = null, scenes = 
     ].filter(Boolean).join('\n\n');
 }
 
-function outputFormat(mode, allowOthers, negative = false, aspect = null, scenes = 0, place = false, absent = null, rating = false) {
+function outputFormat(mode, allowOthers, negative = false, aspect = null, scenes = 0, place = false, absent = null, rating = false, layout = null) {
     const fields = [
         '"skip": false', '"target": "目标角色名"', ...(absent ? ['"absent": false', '"looks": ""'] : []), '"now_doing": ""', '"now_wearing": ""', '"pending": ""',
         ...(rating ? ['"rating": ""'] : []),
@@ -496,7 +545,13 @@ function outputFormat(mode, allowOthers, negative = false, aspect = null, scenes
     if (place) fields.push('"place": "段落编号"');
     if (scenes > 1 && !place) fields.push('"start": 0');
     if (scenes > 1) fields.push('"earlier_scenes": []');
-    return `输出格式：\n{${fields.join(', ')}}`;
+    const format = `输出格式：\n{${fields.join(', ')}}`;
+    if (!layout) return format;
+    // The layout goes in front of earlier_scenes (边解析边出图 draws the end of the floor once that list begins).
+    return `${format}
+
+用版面写的图，在${scenes > 1 ? ' earlier_scenes 前面' : '上面的 JSON 里'}再加一个 layout 字段。下面是两个人同框的示例，内容是虚构的：只照它的格式写，人数、内容、位置都按这张图的剧情来，不要照抄：
+"layout": ${layoutJson(layoutExample(mode))}`;
 }
 
 /**
@@ -512,9 +567,11 @@ function outputFormat(mode, allowOthers, negative = false, aspect = null, scenes
  * - absent: with 画谁不在画面里, { auto } — who to draw when the target is not in the scene (fields absent, looks).
  * - comic: 漫画模式 (MOSS-Image), { panels, dialogue } — the floor as one comic page (field `page`) instead of the
  *   picture fields; no earlier scenes.
+ * - layout: bbox 版面 (MOSS-Image), { when, width, height } — pictures with people in them laid out with a box for
+ *   each (field `layout`, see layoutRules); not with comic.
  * Anima (tags or sentences) also gets its official tag order and writes each picture's safety tag (field `rating`).
  */
-export function buildOutputRules(mode, allowOthers = false, model = 'krea2', negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null) {
+export function buildOutputRules(mode, allowOthers = false, model = 'krea2', negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null, layout = null) {
     if (comic) {
         return [
             TIMELINE_RULES,
@@ -536,11 +593,12 @@ export function buildOutputRules(mode, allowOthers = false, model = 'krea2', neg
         absent ? absentRules(model, mode, absent.auto) : '',
         expressionRules(model, allowOthers, mode),
         mode === 'ai' ? promptRule(allowOthers, model) : '',
+        layout ? layoutRules({ ...layout, aspect: !!aspect }, mode, allowOthers) : '',
         negative ? negativeRules(model) : '',
         aspect ? aspectRules(aspect) : '',
         place ? PLACE_RULE : '',
-        scenes > 1 ? scenesRules(scenes, mode, allowOthers, negative, place, !!absent, anima) : '',
-        outputFormat(mode, allowOthers, negative, aspect, scenes, place, absent, anima),
+        scenes > 1 ? scenesRules(scenes, mode, allowOthers, negative, place, !!absent, anima, !!layout) : '',
+        outputFormat(mode, allowOthers, negative, aspect, scenes, place, absent, anima, layout),
     ].filter(Boolean).join('\n\n');
 }
 

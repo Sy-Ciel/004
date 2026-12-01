@@ -1,4 +1,4 @@
-import { comicPages, comicPanelCount, comicPanels, isComicPreset, readComicPage } from './comic.js';
+import { comicPages, comicPanelCount, comicPanels, isComicPreset, isLayoutPicture, readComicPage, readLayoutPicture } from './comic.js';
 import { KREA2_REFINE_INSTRUCTIONS, MODEL_KREA2, MODEL_MOSS, PARSED_FIELDS, STATE_FIELDS } from './constants.js';
 import { pendingHints } from './hints.js';
 import { currentIndex } from './markup.js';
@@ -11,7 +11,7 @@ import { openRouterWebsite, plugConnection, plugModel, plugRequest } from './plu
 import { ReplyScanner } from './partial.js';
 import { readStream, streamError } from './stream.js';
 import { callVertex } from './vertex.js';
-import { activeParserPreset, allowsOthers, extraFieldRules, outputRules, parseFixedFields, presetResolution, promptMode, sceneLimit } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, extraFieldRules, layoutWhen, outputRules, parseFixedFields, presetResolution, promptMode, sceneLimit } from './parserPresets.js';
 import { negativeCounts } from './renderProfiles.js';
 import { ASPECT_RATIOS, baseSize, parseAspect, parserPicksAspect, sizeAspect } from './resolution.js';
 import { describeThinking, profileThinking, thinkingBody, thinkingMaxTokens, thinkingOmits } from './thinking.js';
@@ -329,10 +329,14 @@ function formatOutputs(records, includePrompt) {
         for (const field of [...STATE_FIELDS, ...PARSED_FIELDS]) {
             if (data.parsed[field]) lines.push(`${field}: ${data.parsed[field]}`);
         }
-        // 漫画模式: the page's description stands for its JSON layout (boxes and all).
+        // 漫画模式: the page's description stands for its JSON layout (boxes and all). bbox 版面: the picture's, with
+        // what it says of each person (their looks, for the next picture to keep).
         const page = data.parsed.page;
         const panels = page ? comicPanelCount(page) : 0;
-        if (page?.caption) lines.push(`漫画${panels ? `（${panels} 格）` : ''}: ${truncate(page.caption, 600)}`);
+        if (isLayoutPicture(page)) {
+            lines.push(`版面（bbox）: ${truncate(page.caption, 400)}`);
+            for (const item of page.items.filter(entry => entry.label === 'character')) lines.push(`- ${item.main ? '主角' : '同框的人'}: ${truncate(item.caption, 300)}`);
+        } else if (page?.caption) lines.push(`漫画${panels ? `（${panels} 格）` : ''}: ${truncate(page.caption, 600)}`);
         if (includePrompt && !page) {
             // The selected version may be an older picture of the other mode (its prompt is for another model).
             const selected = data.images?.[currentIndex(data)];
@@ -556,9 +560,12 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
     const aspect = !focus && parserPicksAspect(settings.comfy) && !presetResolution(preset)
         ? { ratios: ASPECT_RATIOS, fallback: parseAspect(settings.comfy.aspectRatio) || '1:1' }
         : null;
-    // The comic page's canvas, for planning the panels (unknown while the parser picks the aspect ratio).
-    const size = comic && (presetResolution(preset) ?? (aspect ? null : baseSize(settings.comfy)));
-    if (size?.width > 0 && size?.height > 0) Object.assign(comic, { width: Math.round(size.width), height: Math.round(size.height) });
+    // bbox 版面 (MOSS-Image): pictures with people in them laid out with a box for each (see layoutRules).
+    const when = comic ? '' : layoutWhen(preset);
+    const layout = when ? { when } : null;
+    // The canvas a comic page or a laid-out picture is planned on (unknown while the parser picks the aspect ratio).
+    const size = (comic || layout) && (presetResolution(preset) ?? (aspect ? null : baseSize(settings.comfy)));
+    if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
     const chat = chatUpTo(mesId);
     const laterFloors = ctx().chat.length - chat.length;
     const depth = Math.max(0, Number(settings.parser.contextDepth) || 0);
@@ -587,7 +594,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
         target: target.auto ? '（由你从候选角色中选择）' : target.name,
         appearance: [referenceBlock(target, mode, !!comic), allowOthers || absent ? othersReference(mesId, target, !!absent) : ''].filter(Boolean).join('\n'),
         fixed_fields: fixedFieldsBlock(preset),
-        output_rules: outputRules(mode, allowOthers, negative, aspect, scenes, place, absent, comic),
+        output_rules: outputRules(mode, allowOthers, negative, aspect, scenes, place, absent, comic, layout),
         candidates,
         last_state: target.auto ? '（自动模式下不提供）' : formatState(lastState, shownFloors),
         prev_outputs: prevOutputs,
@@ -628,7 +635,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
     const chinese = chinesePrompt();
     // 用工具调用返回结果: the result comes back as a call of the submit_picture tool.
     const tool = usesTool(settings.parser);
-    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese })
+    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, layout: !!layout })
         : promptStyle() === MODEL_KREA2 && settings.parser.kreaRules ? { text: kreaRulesBlock(mode), note: '提示词写法：Krea 2 官方模板（最后加上 Absolutely no text…）' }
             : null;
     // A comic page (every panel, person and speech bubble described) is a long answer; so are many pictures.
@@ -659,6 +666,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
                 : '',
             negative ? '解析模型补充反向提示词' : settings.parserNegative ? 'CFG 是 1（采样时不使用反向提示词）：这次没有让解析模型写反向提示词' : '',
             aspect ? '解析模型选择宽高比' : '',
+            layout ? `bbox 版面：${when === 'always' ? '有人的图' : '多人同框的图'}用 MOSS-Image 的 JSON 版面写，每个人一个框` : '',
             scenes ? `多张图：正文换了时间或地点时最多画 ${scenes} 张` : '',
             comic?.pages > 1 ? `漫画：按内容画 1–${comic.pages} 页（「多张图」的设置对漫画不起作用）` : '',
             raised ? `${comic ? '漫画' : `多张图（最多 ${scenes} 张）`}的输出比较长：这次的最大输出用 ${minTokens}（设置里是 ${Number(settings.parser.maxTokens) || 2048}）` : '',
@@ -1152,8 +1160,22 @@ function isTrue(value) {
     return value === true || String(value).trim().toLowerCase() === 'true';
 }
 
-/** The `earlier_scenes` of a reply: objects with a label and picture fields; anything else is dropped. */
-function parseScenes(value) {
+/** bbox 版面: where a picture's object keeps its layout — `layout`, as an object or written out as a string. */
+function pictureLayoutOf(object) {
+    const value = object?.layout;
+    if (value && typeof value === 'object') return value;
+    if (typeof value === 'string' && value.trim().startsWith('{')) {
+        const parsed = parseLoose(value.trim());
+        if (parsed && typeof parsed === 'object') return parsed;
+    }
+    return null;
+}
+
+/**
+ * The `earlier_scenes` of a reply: objects with a label and picture fields; anything else is dropped.
+ * @param {boolean} [boxes] bbox 版面: a part may be laid out (its `layout`, see readLayoutPicture)
+ */
+function parseScenes(value, boxes = false) {
     if (!Array.isArray(value)) return [];
     const scenes = [];
     for (const item of value) {
@@ -1172,7 +1194,12 @@ function parseScenes(value) {
         scene.negative = normalizeValue(item.negative ?? item.negative_prompt);
         // Its own ratio (the main AI writes one per picture); '' = the end of the floor's.
         scene.aspect = normalizeValue(item.aspect ?? item.aspect_ratio);
-        if (scene.prompt || PARSED_FIELDS.some(field => scene[field])) scenes.push(scene);
+        const page = boxes ? readLayoutPicture(pictureLayoutOf(item)) : null;
+        if (page) {
+            scene.page = page;
+            scene.prompt = '';
+        }
+        if (scene.prompt || scene.page || PARSED_FIELDS.some(field => scene[field])) scenes.push(scene);
     }
     return scenes;
 }
@@ -1369,8 +1396,11 @@ export async function buildReplyInstruction() {
     const absent = settings.absentFallback !== false ? { auto: !!target.auto } : null;
     // 横 / 竖: the main AI picks each picture's ratio (the pixel count stays), unless the preset sets its own size.
     const aspect = presetResolution(preset) ? null : { ratios: ASPECT_RATIOS, fallback: sizeAspect(settings.comfy) };
-    const size = comic && presetResolution(preset);
-    if (size?.width > 0 && size?.height > 0) Object.assign(comic, { width: Math.round(size.width), height: Math.round(size.height) });
+    // bbox 版面 (MOSS-Image): the main AI lays its pictures out the same way.
+    const when = comic ? '' : layoutWhen(preset);
+    const layout = when ? { when } : null;
+    const size = (comic || layout) && presetResolution(preset);
+    if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
     const limit = comicPreset ? comicPages(preset) : sceneLimit(settings.parser);
 
     const historyCount = Math.max(0, Math.min(20, Number(settings.parser.historyFloors) || 0));
@@ -1381,7 +1411,7 @@ export async function buildReplyInstruction() {
         target: target.auto ? '（从下面的候选角色里选）' : target.name,
         appearance: [referenceBlock(target, mode, !!comic), allowOthers || absent ? othersReference(mesId, target, !!absent) : ''].filter(Boolean).join('\n'),
         fixed_fields: fixedFieldsBlock(preset),
-        output_rules: outputRules(mode, allowOthers, negative, aspect, 0, false, absent, comic),
+        output_rules: outputRules(mode, allowOthers, negative, aspect, 0, false, absent, comic, layout),
         candidates: target.auto
             ? `【候选角色】每张图从以下角色中选出画面主角（通常是这一段里动作、情绪描写最集中的人），把名字原样填入 target：\n${target.candidates.map(name => `- ${name}`).join('\n')}`
             : '',
@@ -1400,7 +1430,7 @@ export async function buildReplyInstruction() {
     if ((mode === 'ai' || allowOthers) && !systemTemplate.includes('{{output_rules}}')) systemTemplate += '\n\n{{output_rules}}';
     else if ((negative || aspect || absent) && !systemTemplate.includes('{{output_rules}}')) systemTemplate += `\n\n${extraFieldRules(negative, aspect, 0, false, absent)}`;
     const chinese = chinesePrompt();
-    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese })
+    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, layout: !!layout })
         : promptStyle() === MODEL_KREA2 && settings.parser.kreaRules ? { text: kreaRulesBlock(mode) }
             : null;
     const natural = promptStyle() === 'anima-natural';
@@ -1413,7 +1443,7 @@ export async function buildReplyInstruction() {
     const others = comic
         ? '每一格里每个人的表情各写各的，写在 ta 自己那一项里'
         : allowOthers
-            ? '主角的表情写在 expression；这一刻和主角同场的人（没有预设的 NPC 也算）默认一起画进来，写在 others 里，每个人的表情写在 ta 自己的那一段'
+            ? `主角的表情写在 expression；这一刻和主角同场的人（没有预设的 NPC 也算）默认一起画进来，写在 others 里，每个人的表情写在 ta 自己的那一段${layout ? '（用版面写的图：每个人一项，各写各的）' : ''}`
             : '';
     const faces = `- 表情要写活${others ? '，而且不要安错人' : ''}：这一段里每个人此刻是什么情绪、冲着谁，你最清楚——把它写成脸上看得见的样子（眉毛、眼睛、视线、嘴、脸颊），不要用 smiling、calm 这种一个词带过${others ? `；${others}，谁的表情就是谁的，不要把一个人的表情写到另一个人身上` : ''}。每个块按它画的那一刻写，前后两个块情绪变了，表情就要跟着变（具体写法见下面要求里的「${comic ? '漫画分镜' : '表情'}」）`;
     const count = limit > 1
@@ -1615,7 +1645,9 @@ function parseResult(object, { comic = false, pages = comic ? readPages(object.p
     // Only when the parser picks the aspect ratio
     result.aspect = normalizeValue(object.aspect ?? object.aspect_ratio);
     // Only with 多张图: the earlier parts of the floor, in order (the main fields are the end of the floor).
-    result.earlierScenes = parseScenes(object.earlier_scenes ?? object.earlierScenes);
+    // bbox 版面 (MOSS-Image, picture presets): a picture, or a part of the floor, may come laid out.
+    const boxes = !comic && !!layoutWhen();
+    result.earlierScenes = parseScenes(object.earlier_scenes ?? object.earlierScenes, boxes);
     // The opening words of the last part (the end of the floor), to put its picture at its place in the text.
     result.start = result.earlierScenes.length ? normalizeValue(object.start) : '';
     // Only with 图片插在正文中间: the sentence the (end of the floor) picture goes after.
@@ -1655,6 +1687,17 @@ function parseResult(object, { comic = false, pages = comic ? readPages(object.p
     }
     if (comic && !result.skip && !result.page) {
         throw new Error('解析模型没有按漫画格式输出：回复里没有 layout（MOSS-Image 的 JSON 版面：summary + items），或者 items 是空的');
+    }
+    if (boxes && !result.page) {
+        const picture = readLayoutPicture(pictureLayoutOf(object));
+        if (picture) {
+            result.page = picture;
+            // (Its words are in the layout; a prompt beside it would be drawn instead.)
+            result.prompt = '';
+        } else if (object.layout && !result.skip && !result.prompt && !result.action && !result.expression) {
+            // Laid out, but not so that it can be read — and the fields left empty for it: nothing to draw from.
+            throw new Error('这张图用了版面（layout），但读不出来：items 是空的，或者没有一项带可用的 bbox');
+        }
     }
     if (!result.skip && !result.prompt && !result.page && PARSED_FIELDS.every(field => !result[field])) {
         throw new Error('解析结果里没有任何画面字段');

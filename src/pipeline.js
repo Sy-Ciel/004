@@ -1,7 +1,7 @@
 import { EXTRA_KEY, modeDefaults } from './constants.js';
 import { addCfgStages, addExtraLoras, addUpscale, deferUpscale, getWorkflowTemplate, prepareWorkflow, runWorkflow, saveImage, upscaleWorkflow } from './comfy.js';
 import { comparable, findQuote } from './anchors.js';
-import { comicPages, comicPanelCount, fitLayout, isComicPreset } from './comic.js';
+import { comicPages, comicPanelCount, fitLayout, isComicPreset, isLayoutPicture } from './comic.js';
 import { currentMode, floorMode, imageMode, modeLabel } from './modes.js';
 import { buildParserPrompt, floorParagraphs, lastInstructionSent, parserLabel, readPartialReply, readReplyPictures, replyParserPrompt, requestParse, storyParagraphs, usesStream } from './parser.js';
 import { ReplyScanner } from './partial.js';
@@ -178,7 +178,8 @@ function scenePrompt(scene, who, mainSubject, mainParsed, parserPrompt) {
     // shows the same person. 提示词和正文一起出: each block is a whole picture already (what it left out was taken
     // from the block before it), drawn the same whether it turns out to be the end of the floor or not.
     const filled = Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
-    const base = !parserPrompt.inReply && sameSubject(who, mainSubject) ? { ...mainParsed, prompt: '', negative: '', others: '' } : {};
+    // (Never the end's layout: a part laid out has its own, see comic.js.)
+    const base = !parserPrompt.inReply && sameSubject(who, mainSubject) ? { ...mainParsed, prompt: '', negative: '', others: '', page: null } : {};
     return promptFromParse(subjectPreset(who), { ...base, ...filled }, parserPrompt, [], { nobody: !!who.nobody });
 }
 
@@ -198,8 +199,8 @@ function plannedSize(parserPreset, aspect, fromReply = false) {
 }
 
 /**
- * Builds the final prompt for a parse result; shared by real runs and the dry run. canvas: the size a comic page's
- * layout was written for (漫画模式), else null.
+ * Builds the final prompt for a parse result; shared by real runs and the dry run. canvas: the size a JSON layout's
+ * boxes were worked out for (漫画模式's page, or a picture laid out with bbox 版面), else null.
  */
 function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody = false } = {}) {
     const { parsed: final, forced } = applyFixedFields(parsed, parserPrompt.preset);
@@ -207,8 +208,13 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
     const comic = isComicPreset(parserPrompt.preset);
     // 漫画模式 always draws MOSS-Image's JSON layout, never a written-out prompt.
     if (comic && !final.page) throw new Error('解析模型没有画出这一页漫画的版面（layout），没有出图');
-    const canvas = comic ? plannedSize(parserPrompt.preset, final.aspect, !!parserPrompt.inReply) : null;
-    if (canvas) {
+    // bbox 版面: this picture came laid out, a box for every person.
+    const picture = !comic && isLayoutPicture(final.page);
+    const canvas = comic || picture ? plannedSize(parserPrompt.preset, final.aspect, !!parserPrompt.inReply) : null;
+    if (picture) {
+        const count = label => final.page.items.filter(item => item.label === label).length;
+        notes.push(`bbox 版面：${count('character')} 个人物${count('object') ? `、${count('object')} 个物件` : ''}各有一个框，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面${parserPrompt.mode === 'ai' ? '' : '；主角那一项最前面是角色预设的固定外貌'}`);
+    } else if (canvas) {
         const panels = comicPanelCount(final.page);
         const texts = final.page.items.filter(item => item.label === 'text').length;
         notes.push(`漫画：${panels ? `${panels} 格、` : ''}${final.page.items.length} 项${texts ? `（${texts} 个文字框）` : ''}，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面`);
@@ -216,7 +222,7 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
     } else if (parserPrompt.mode === 'ai' && !final.prompt) {
         notes.push('解析模型没有返回 prompt 字段，已改用「固定外貌 + AI 补充」的模板拼接');
     }
-    if (allowsOthers(parserPrompt.preset) && final.others) notes.push('画面里有其他人物（others）');
+    if (allowsOthers(parserPrompt.preset) && final.others && !picture) notes.push('画面里有其他人物（others）');
     return {
         parsed: final,
         canvas,
@@ -1244,6 +1250,8 @@ function floorFromParse(message, data, parsed, parserPrompt, chosen) {
             subject: who.nobody ? 'nobody' : who.substitute ? 'substitute' : undefined,
             parsed: sceneBuilt.parsed,
             prompt: sceneBuilt.prompt,
+            // A JSON layout's boxes are pixels of this canvas (fitted to the size it is drawn at, see floorDrawings).
+            ...(sceneBuilt.canvas ? { canvas: sceneBuilt.canvas } : {}),
             negative: buildNegativePrompt(who.preset, sceneBuilt.parsed, sceneBuilt.prompt),
             // 提示词和正文一起出: its own 横 / 竖, and which of the reply's blocks it is.
             ...(scene.aspect ? { aspect: scene.aspect } : {}),
@@ -1336,7 +1344,8 @@ function floorDrawings(data, overrides, seedOf, several = !!data.scenes?.length)
             const other = 'presetId' in scene && scene.presetId !== (data.presetId ?? null) ? { ...data, presetId: scene.presetId, target: scene.target } : null;
             const own = other ? { presetId: scene.presetId, target: scene.target, plan: renderPlan(other, overrides) } : null;
             const size = inline ? renderPlan({ ...(other ?? data), parsed: { ...data.parsed, aspect: scene.aspect || '' } }, overrides) : plan;
-            return drawing(index, 'scene', `「${scene.label}」`, own, scene, size);
+            const fitted = scene.canvas ? { ...scene, prompt: fitLayout(scene.prompt, scene.canvas, { width: size.width, height: size.height }) } : scene;
+            return drawing(index, 'scene', `「${scene.label}」`, own, fitted, size);
         }),
     };
 }
@@ -1874,6 +1883,13 @@ async function runJobInMode(message, job, options, ratingNote) {
             data.prompt = drawings.end.prompt;
             data.canvas = { width, height };
         }
+        // (The earlier parts that are JSON layouts too: bbox 版面, a comic's earlier pages.)
+        (data.scenes ?? []).forEach((scene, index) => {
+            const drawn = drawings.scenes[index];
+            if (!scene.canvas || !drawn) return;
+            scene.prompt = drawn.prompt;
+            scene.canvas = { width: drawn.width, height: drawn.height };
+        });
 
         const end = await endEntry.result;
         // A switch during the upload cancelled this picture: the floor is not touched.

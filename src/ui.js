@@ -192,6 +192,7 @@ function onSettingChanged(path) {
     // 只写提示词，不出图 stops them too; what it does depends on who writes the prompts.
     if (path === 'promptOnly' && applyEnabled()) toastr.info('现在不出图，正在进行的配图已取消', 'ComfyUI 角色配图');
     if (path === 'parser.inReply') updateQuickToggle();
+    if (path === 'parser.mossLayout') applyModeChrome();
     if (path === 'parser.source') updateSourceVisibility();
     if (path.startsWith('parser.')) {
         updateThinkingHint();
@@ -1339,8 +1340,10 @@ function applyModeChrome() {
     const kreaRules = !!parser.kreaRules;
     const mossSkill = parser.mossSkill !== false;
     const chinese = !!getSettings().chinesePrompt;
+    // bbox 版面 (MOSS-Image): pictures laid out with a box for every person.
+    const layout = ['others', 'always'].includes(parser.mossLayout);
     const writing = mode === MODEL_KREA2 && kreaRules ? ' · 官方模板写法'
-        : mode === MODEL_MOSS ? [mossSkill ? ' · MOSS skill' : '', chinese ? ' · 中文' : ''].join('') : '';
+        : mode === MODEL_MOSS ? [mossSkill ? ' · MOSS skill' : '', layout ? ' · bbox 版面' : '', chinese ? ' · 中文' : ''].join('') : '';
     $('#ctp_mode_title').text(`(${modeLabel(mode)}${writing})`);
     markSwitch('#ctp_krea_rules', kreaRules);
     markSwitch('#ctp_moss_skill_switch', mossSkill);

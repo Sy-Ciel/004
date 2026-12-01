@@ -1,4 +1,4 @@
-import { comicLayout, isComicPreset, layoutText, readLayoutPrompt } from './comic.js';
+import { comicLayout, isComicPreset, isLayoutPicture, layoutText, readLayoutPrompt } from './comic.js';
 import { ANIMA_NATURAL_TEMPLATE, ANIMA_NOBODY_LINE, BORDER_NEGATIVE, ANIMA_OTHERS_LINE, ANIMA_PROMPT_TEMPLATE, ANIMA_PROMPT_TEMPLATE_V1, ANIMA_SOLO_LINE, CHINESE_PROMPT_TEMPLATE, DEFAULT_PROMPT_TEMPLATE, KREA2_NO_TEXT, MODEL_KREA2, MODEL_MOSS, NOBODY_LINE, NOBODY_LINE_ZH, OTHERS_LINE, OTHERS_LINE_ZH, PARSED_FIELDS, SOLO_LINE, SOLO_LINE_ZH } from './constants.js';
 import { chinesePrompt, promptStyle } from './modes.js';
 import { allowsOthers } from './parserPresets.js';
@@ -363,6 +363,26 @@ function buildComicPrompt(preset, page, { parserPreset, canvas }) {
 }
 
 /**
+ * bbox 版面: the picture the parser laid out, as MOSS-Image's JSON layout for the canvas it is drawn on. The summary
+ * is built as a comic page's (trigger words, style prefixes, the picture's description, the suffix). 固定外貌 + AI
+ * 补充: the main character's item starts with the character preset's looks, as they are written there — the parser
+ * was told to leave them out.
+ */
+function buildLayoutPrompt(preset, page, { parserPreset, canvas, mode }) {
+    const settings = getSettings();
+    const words = [...textTriggerWords(), resolveMacros(preset?.trigger || '')].filter(Boolean).join(', ');
+    const prefix = [settings.prefix, parserPreset?.prefix].map(text => resolveMacros(text || '')).filter(Boolean).join(' ');
+    const parts = [
+        [words, prefix].filter(Boolean).join(' '),
+        page.caption,
+        resolveMacros(settings.suffix || ''),
+    ].map(text => cleanLine(String(text || ''))).filter(Boolean);
+    const looks = mode === 'ai' ? '' : cleanLine(resolveMacros(preset?.appearance || ''));
+    const captions = page.items.map(item => (item.main && looks ? joinParts([looks, cleanLine(item.caption)].filter(Boolean), false) : null));
+    return finishPrompt(layoutText(comicLayout(page, { width: canvas.width, height: canvas.height, caption: joinParts(parts, false), captions })));
+}
+
+/**
  * Builds the final positive prompt.
  * - "fixed" mode: the character preset's appearance plus the parsed fields, through the assembly template.
  *   A template line whose placeholders are all empty is dropped, so missing fields leave no dangling labels.
@@ -378,6 +398,7 @@ function buildComicPrompt(preset, page, { parserPreset, canvas }) {
  */
 export function buildImagePrompt(preset, parsed, { parserPreset = null, mode = 'fixed', nobody = false, canvas = null } = {}) {
     if (isComicPreset(parserPreset) && parsed?.page && canvas) return buildComicPrompt(preset, parsed.page, { parserPreset, canvas });
+    if (isLayoutPicture(parsed?.page) && canvas) return buildLayoutPrompt(preset, parsed.page, { parserPreset, canvas, mode });
     const settings = getSettings();
     // Anima writes tags, unless its "英文自然语言" switch is on: then sentences, like Krea 2.
     const style = promptStyle();
