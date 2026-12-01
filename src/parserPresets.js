@@ -34,14 +34,14 @@ export function outputRules(mode, allowOthers = false, negative = false, aspect 
 
 /**
  * bbox 版面 (MOSS-Image, the setting parser.mossLayout): which pictures a picture preset has laid out with a box for
- * every person — 'others' (those with other people in them) or 'always' (any with someone in it) — or '' for none:
- * another image model mode, a comic preset (which has a layout of its own), a preset with 固定内容 (fixed fields do
- * not get into a layout), or 'others' with a preset that keeps to the target.
+ * every person — 'always' (any with someone in it, the default) or 'others' (those with other people in them) — or
+ * '' for none: switched off, another image model mode, a comic preset (which has a layout of its own), or 'others'
+ * with a preset that keeps to the target.
  */
 export function layoutWhen(preset = activeParserPreset()) {
     const when = getSettings().parser.mossLayout;
     if (currentMode() !== MODEL_MOSS || !['others', 'always'].includes(when)) return '';
-    if (!preset || preset.comic === true || Object.keys(parseFixedFields(preset.fixedFields)).length) return '';
+    if (!preset || preset.comic === true) return '';
     return when === 'others' && !allowsOthers(preset) ? '' : when;
 }
 

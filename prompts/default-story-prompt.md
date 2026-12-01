@@ -5,7 +5,7 @@
 - 解析 AI 只写这几项：角色、表情和心情、衣服、和谁在做什么、什么动作、环境；每项都有长度上限
 - 表情是例外：要写成这一刻脸上看得见的样子，不能一个词带过；同框的每个人各写各的表情，不能安错人
 - 环境只写时代 / 风格 + 地点类型（中世纪酒馆、现代卧室……），不写楼层、门牌号、地名（Anima 按 Danbooru 的习惯把背景里的主要东西也写成标签）
-- `{{output_rules}}` 由扩展按当前设置自动换成时间线规则、外貌规则、其他人物、表情规则和 JSON 输出格式（见文末附录）
+- `{{output_rules}}` 由扩展按当前设置自动换成时间线规则、外貌规则、其他人物、表情规则、MOSS-Image 的 bbox 版面规则和 JSON 输出格式（见文末附录）
 - 默认打开「允许画面里出现其他人物」：和主角同场的人（没有预设的 NPC 也算）写进 `others`
 - 「提示词和正文一起出」时，这份要求原样交给写正文的 AI，由它在正文里的配图块中照着写
 
@@ -224,7 +224,7 @@ Anima 官方推荐的写法：
 </details>
 
 <details>
-<summary>MOSS-Image（固定外貌 + AI 补充，允许其他人物，画谁不在画面里时改画在场的人或场景，解析模型补充反向提示词）</summary>
+<summary>MOSS-Image（固定外貌 + AI 补充，允许其他人物，画谁不在画面里时改画在场的人或场景，解析模型补充反向提示词，bbox 版面：有人的图都用版面写）</summary>
 
 ```text
 时间线（最重要，先想清楚再写画面）：
@@ -270,6 +270,18 @@ JSON 里先写三个分析字段，再根据它们写画面字段。这三个字
 - 写完逐个人核对一遍：每个人的表情是不是正文里 ta 自己的，有没有把一个人的表情写到另一个人身上
 - 只写画得出来的五官和神态：不要比喻，也不要 "complex emotions"、"mysterious aura" 这类抽象的词
 
+版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。
+- 什么时候用：画面里有人的图都用版面写。只画场景、一个人都没有的图照常写 scene、camera、lighting，不写 layout
+- 用版面写的图：action、expression、demeanor、camera、lighting、others 都写 ""，这些内容全部写进 layout；outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯
+- layout.summary.caption：整张图的英文描述，最多 60 个词：画面里有几个人、在做什么，地点、时间、光线，景别和机位。不要写画风词，不要写人名
+- layout.items：画面里看得见的每个人一项，"label": "character"，主角排在第一个，并加上 "main": true。每一项有 caption 和 bbox：
+  - caption：英文，最多 60 个词。主角那一项只写此刻的穿着、动作姿势和表情——外貌不用写，程序会把固定外貌加在这一项最前面；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
+  - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边）；几个人的框按正文里的站位左右排开——谁在左、谁在右、谁靠前；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
+  - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
+- 这张图的画布是 832×1248（竖版）。程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
+- 每个人都要有 bbox。位置拿不准时按正文的站位和常见的构图排（一个人就放在画面中间偏下，两个人左右各占一半），不要因为拿不准就不写 layout
+
 反向提示词：再写 negative，列出这张图里不该出现、模型容易画错的东西，英文短语，逗号隔开：
 - 按这个画面写：画面只有一个人时写 multiple girls、multiple boys 这类多人标签；角色此刻没穿戴、但模型容易加上的衣物或配饰；和场景、时间不符的东西；pending 里还没发生的动作或道具
 - 针对这张图实际可能出错的地方写，不要堆砌。人物画面常见的问题有 duplicate person、extra arms、extra legs、extra fingers、fused fingers、malformed hands、duplicated limbs、multiple faces、ghosting、afterimage、duplicated body、bad proportions、cropped head，按画面的实际风险挑着用（例如手部动作复杂写手部相关的，翘腿、交叉腿写 extra legs，动作幅度大写 ghosting、afterimage）
@@ -279,6 +291,12 @@ JSON 里先写三个分析字段，再根据它们写画面字段。这三个字
 
 输出格式：
 {"skip": false, "target": "目标角色名", "absent": false, "looks": "", "now_doing": "", "now_wearing": "", "pending": "", "outfit": "", "action": "", "expression": "", "demeanor": "", "scene": "", "camera": "", "lighting": "", "others": "", "negative": ""}
+
+用版面写的图，在上面的 JSON 里再加一个 layout 字段。下面是两个人同框的示例，内容是虚构的：只照它的格式写，人数、内容、位置都按这张图的剧情来，不要照抄：
+"layout": {"summary": {"caption":"Medium shot at eye level of two people at the open glass door of a small café on a rainy afternoon: a girl holds the door while a young man steps in from the rain, warm indoor light against the grey wet street behind him."}, "items": [
+{"label":"character","main":true,"caption":"Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt, holding the glass door open with one hand, a bright welcoming smile, eyes on the young man.","bbox":[12,50,100,94]},
+{"label":"character","caption":"A tall young man with short brown hair in a soaked dark grey jacket, closing a black umbrella as he steps inside, a relieved half-smile, looking at the girl.","bbox":[6,8,100,50]}
+]}
 ```
 
 </details>

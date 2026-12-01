@@ -154,6 +154,15 @@ export function migrateSettings(settings) {
             for (const [key, own] of Object.entries(settings.modeStore)) upgrade(own, normalizeMode(key.split('@')[0]));
         }
     }
+    if (version < 13) {
+        // v1.83: MOSS-Image's bbox 版面 is on for ordinary pictures. v1.82 (a day old) had brought it switched off, a
+        // value nobody had picked: it goes to the new default, in every mode's and profile's copy.
+        const turnOn = own => {
+            if (isPlainObject(own?.parser) && own.parser.mossLayout === 'off') own.parser.mossLayout = 'always';
+        };
+        turnOn(settings);
+        if (isPlainObject(settings.modeStore)) Object.values(settings.modeStore).forEach(turnOn);
+    }
     settings.settingsVersion = SETTINGS_VERSION;
 }
 

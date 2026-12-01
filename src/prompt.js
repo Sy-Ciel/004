@@ -1,7 +1,7 @@
 import { comicLayout, isComicPreset, isLayoutPicture, layoutText, readLayoutPrompt } from './comic.js';
 import { ANIMA_NATURAL_TEMPLATE, ANIMA_NOBODY_LINE, BORDER_NEGATIVE, ANIMA_OTHERS_LINE, ANIMA_PROMPT_TEMPLATE, ANIMA_PROMPT_TEMPLATE_V1, ANIMA_SOLO_LINE, CHINESE_PROMPT_TEMPLATE, DEFAULT_PROMPT_TEMPLATE, KREA2_NO_TEXT, MODEL_KREA2, MODEL_MOSS, NOBODY_LINE, NOBODY_LINE_ZH, OTHERS_LINE, OTHERS_LINE_ZH, PARSED_FIELDS, SOLO_LINE, SOLO_LINE_ZH } from './constants.js';
 import { chinesePrompt, promptStyle } from './modes.js';
-import { allowsOthers } from './parserPresets.js';
+import { allowsOthers, parseFixedFields } from './parserPresets.js';
 import { fillTemplate, getSettings, resolveMacros } from './utils.js';
 
 /** Tidies one line of a sentence prompt: empty fields leave no stray punctuation (English or Chinese). */
@@ -363,22 +363,45 @@ function buildComicPrompt(preset, page, { parserPreset, canvas }) {
 }
 
 /**
+ * 固定内容 in a laid-out picture: the preset's fixed fields that its words do not hold yet (the parser is told to
+ * write them in; case and spacing aside) are added after them, each as the assembly template would say it.
+ */
+function withFixedFields(text, fixed, fields, chinese) {
+    const say = {
+        outfit: value => (chinese ? `穿着${value}` : `Wearing ${value}`),
+        expression: value => (chinese ? `表情：${value}` : `Facial expression: ${value}`),
+        scene: value => (chinese ? `场景：${value}` : `Setting: ${value}`),
+    };
+    const plain = value => String(value).toLowerCase().replace(/\s+/g, ' ').trim();
+    const said = plain(text);
+    const missing = fields.filter(field => fixed[field] && !said.includes(plain(fixed[field]))).map(field => (say[field] ?? (value => value))(fixed[field]));
+    return joinParts([text, ...missing].map(part => cleanLine(String(part || ''))).filter(Boolean), false);
+}
+
+/**
  * bbox 版面: the picture the parser laid out, as MOSS-Image's JSON layout for the canvas it is drawn on. The summary
  * is built as a comic page's (trigger words, style prefixes, the picture's description, the suffix). 固定外貌 + AI
  * 补充: the main character's item starts with the character preset's looks, as they are written there — the parser
- * was told to leave them out.
+ * was told to leave them out. The parser preset's 固定内容 is in it whatever the parser wrote: what is about the
+ * main character in their item, the place, camera and light in the summary.
  */
 function buildLayoutPrompt(preset, page, { parserPreset, canvas, mode }) {
     const settings = getSettings();
+    const chinese = chinesePrompt();
+    const fixed = parseFixedFields(parserPreset?.fixedFields);
     const words = [...textTriggerWords(), resolveMacros(preset?.trigger || '')].filter(Boolean).join(', ');
     const prefix = [settings.prefix, parserPreset?.prefix].map(text => resolveMacros(text || '')).filter(Boolean).join(' ');
     const parts = [
         [words, prefix].filter(Boolean).join(' '),
-        page.caption,
+        withFixedFields(page.caption, fixed, ['scene', 'camera', 'lighting'], chinese),
         resolveMacros(settings.suffix || ''),
     ].map(text => cleanLine(String(text || ''))).filter(Boolean);
     const looks = mode === 'ai' ? '' : cleanLine(resolveMacros(preset?.appearance || ''));
-    const captions = page.items.map(item => (item.main && looks ? joinParts([looks, cleanLine(item.caption)].filter(Boolean), false) : null));
+    const captions = page.items.map(item => {
+        if (!item.main) return null;
+        const own = withFixedFields(item.caption, fixed, ['outfit', 'action', 'expression', 'demeanor'], chinese);
+        return joinParts([looks, own].filter(Boolean), false);
+    });
     return finishPrompt(layoutText(comicLayout(page, { width: canvas.width, height: canvas.height, caption: joinParts(parts, false), captions })));
 }
 

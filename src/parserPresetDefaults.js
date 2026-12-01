@@ -53,7 +53,7 @@ export const NATURAL_STYLE_RULE = `写法（优先于上面所有关于 Danbooru
  * their wording for this request; character tags, trigger words and the JSON layout's fixed values stay as they are.
  */
 export const CHINESE_PROMPT_RULE = `中文提示词（优先于上面和下面所有「用英文写」「翻译成英文」的要求）：这次画面描述全部用中文写——
-- 画面字段（outfit、action、expression、demeanor、scene、camera、lighting、others、looks）、「AI 写完整提示词」时的 prompt、漫画 layout 里的 summary.caption 和每一项的 caption，都写成具体、可视化的中文短语或句子；【角色设定】和正文状态栏里的内容也写成中文
+- 画面字段（outfit、action、expression、demeanor、scene、camera、lighting、others、looks）、「AI 写完整提示词」时的 prompt、layout（漫画的版面、普通图的 bbox 版面）里的 summary.caption 和每一项的 caption，都写成具体、可视化的中文短语或句子；【角色设定】和正文状态栏里的内容也写成中文
 - 原样保留、不要翻译：角色标签（Danbooru 风格的角色名、作品名，例如 salt_(maimai)）、LoRA 触发词、<|…|> 形式的标签
 - JSON 的结构和固定值不变：键名、label（object / character / text）、summary.meta、canvas、bbox 照旧；文字框的 text 照旧是正文里的原话
 - 示例里的英文只是格式示意，内容换成中文；negative（要求写的时候）照旧用英文`;
@@ -213,9 +213,9 @@ function expressionRules(model, allowOthers, mode) {
  * looks, clothes and face stay their own. The boxes are asked for as percentages of the picture; the extension turns
  * them into MOSS-Image's pixels around the centre (comic.js). The fields that keep one picture in line with the next
  * (outfit, scene) are still written.
- * @param {{ when: 'others' | 'always', width?: number, height?: number, aspect?: boolean }} layout when: only with
- *   other people in the picture, or whenever someone is in it; width × height: the canvas, when known (aspect: the
- *   writer picks its shape)
+ * @param {{ when: 'others' | 'always', width?: number, height?: number, aspect?: boolean, fixed?: boolean }} layout
+ *   when: only with other people in the picture, or whenever someone is in it; width × height: the canvas, when
+ *   known (aspect: the writer picks its shape); fixed: the preset has 固定内容, which goes into the layout too
  */
 function layoutRules(layout, mode, allowOthers) {
     const when = layout.when === 'always'
@@ -237,8 +237,11 @@ function layoutRules(layout, mode, allowOthers) {
   - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
   - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边）；几个人的框按正文里的站位左右排开——谁在左、谁在右、谁靠前；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
   - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
-- ${canvas ? `${canvas}。` : ''}程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
-- 一定要每个人都有 bbox；写不出合理的位置时，这张图就不要用版面，照常写字段`;
+${layout.fixed ? `- 【固定内容】照样要用：里面的 outfit、action、expression、demeanor 原样写进主角那一项的 caption，scene、camera、lighting 原样写进 summary.caption，不要改
+` : ''}- ${canvas ? `${canvas}。` : ''}程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
+- ${layout.when === 'always'
+        ? '每个人都要有 bbox。位置拿不准时按正文的站位和常见的构图排（一个人就放在画面中间偏下，两个人左右各占一半），不要因为拿不准就不写 layout'
+        : '每个人都要有 bbox。位置拿不准时按正文的站位和常见的构图排（两个人左右各占一半），不要因为拿不准就改回字段'}`;
 }
 
 /** The example of a picture laid out with boxes (made up, like the café it is set in): two people. */

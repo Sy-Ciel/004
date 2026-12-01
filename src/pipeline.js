@@ -7,7 +7,7 @@ import { buildParserPrompt, floorParagraphs, lastInstructionSent, parserLabel, r
 import { ReplyScanner } from './partial.js';
 import { findPromptBlocks, promptsInReply, replyStream, replyTrace } from './inReply.js';
 import { replyProblem } from './replyCheck.js';
-import { activeParserPreset, allowsOthers, findParserPreset, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, findParserPreset, layoutWhen, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
 import { buildImagePrompt, buildNegativePrompt, finishPrompt } from './prompt.js';
 import { modeForRating, readRating } from './rating.js';
 import { baseSize, parserPicksAspect } from './resolution.js';
@@ -213,7 +213,7 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
     const canvas = comic || picture ? plannedSize(parserPrompt.preset, final.aspect, !!parserPrompt.inReply) : null;
     if (picture) {
         const count = label => final.page.items.filter(item => item.label === label).length;
-        notes.push(`bbox 版面：${count('character')} 个人物${count('object') ? `、${count('object')} 个物件` : ''}各有一个框，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面${parserPrompt.mode === 'ai' ? '' : '；主角那一项最前面是角色预设的固定外貌'}`);
+        notes.push(`bbox 版面：${count('character')} 个人物${count('object') ? `、${count('object')} 个物件` : ''}各有一个框，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面${parserPrompt.mode === 'ai' ? '' : '；主角那一项最前面是角色预设的固定外貌'}${forced.length ? '；固定内容也在版面里' : ''}`);
     } else if (canvas) {
         const panels = comicPanelCount(final.page);
         const texts = final.page.items.filter(item => item.label === 'text').length;
@@ -223,6 +223,9 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
         notes.push('解析模型没有返回 prompt 字段，已改用「固定外貌 + AI 补充」的模板拼接');
     }
     if (allowsOthers(parserPrompt.preset) && final.others && !picture) notes.push('画面里有其他人物（others）');
+    // bbox 版面 is on, and this picture has people in it, but it did not come laid out: said, so it can be looked into.
+    const when = comic || picture || nobody ? '' : layoutWhen(parserPrompt.preset);
+    if (when === 'always' || (when === 'others' && final.others)) notes.push('bbox 版面开着，但这张图 AI 没有写 layout（或者写的读不出来）：照常按字段出的图');
     return {
         parsed: final,
         canvas,

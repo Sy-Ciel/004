@@ -72,12 +72,12 @@
                     <label class="ctp-row ctp-mode-row">
                         <span class="ctp-mode-caption">bbox 版面 <i class="ctp-q fa-solid fa-circle-question"></i></span>
                         <select class="text_pole" data-ctp="parser.mossLayout" id="ctp_moss_layout">
+                            <option value="always">有人的图都用版面写（默认）</option>
+                            <option value="others">只有多人同框的图用版面写</option>
                             <option value="off">不用（照常写字段 / 提示词）</option>
-                            <option value="others">多人同框的图用版面写（每人一个框）</option>
-                            <option value="always">有人的图都用版面写</option>
                         </select>
                     </label>
-                    <div class="ctp-help">MOSS-Image 能按 JSON 版面（Layout JSON）出图：给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不容易串到别人身上——多人同框时最有用。打开后，解析 AI（「提示词和正文一起出」时是正文 AI）对选中的这类图不再写动作、表情这些字段，而是写一个 <code>layout</code>：整张图的描述（summary.caption）加上每个人一项（caption + bbox），大件的东西也可以有一项；bbox 让它写成画面的百分比，扩展按出图尺寸换算成官方的中心原点像素坐标（abs_centralized、yxyx），最终提示词就是这份 JSON，🐞 里能看到。<br>「固定外貌 + AI 补充」时，主角那一项最前面由扩展加上角色预设的固定外貌（AI 只写穿着、动作、表情）；其他人、以及「AI 写完整提示词」时的主角，外貌由 AI 写。单人图在「多人同框的图」这一档照旧用原来的写法；只画场景的图不用版面。多张图时每一段各有各的版面；改了出图尺寸重画时坐标会跟着换算。<br>开着「参考 MOSS skill」时，skill 里讲官方 Layout JSON 的 §14 会原文附给它（每次多发约 1 千 token）。官方把这个接口标为实验性（Experimental）：框只约束位置，画出来不一定严丝合缝。配图风格里写了「固定内容」的预设、漫画模式不走这一项（漫画模式本来就是版面）。AI 写的版面读不出来时会按「重试次数」重新请求。</div>
+                    <div class="ctp-help">MOSS-Image 能按 JSON 版面（Layout JSON）出图：给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不容易串到别人身上——多人同框时最有用。漫画模式一直是这样出图的；从 v1.83 起普通配图默认也用（画面里有人的图）。解析 AI（「提示词和正文一起出」时是正文 AI）对选中的这类图不再写动作、表情这些字段，而是写一个 <code>layout</code>：整张图的描述（summary.caption）加上每个人一项（caption + bbox），大件的东西也可以有一项；bbox 让它写成画面的百分比，扩展按出图尺寸换算成官方的中心原点像素坐标（abs_centralized、yxyx），最终提示词就是这份 JSON，🐞 里能看到。<br>「固定外貌 + AI 补充」时，主角那一项最前面由扩展加上角色预设的固定外貌（AI 只写穿着、动作、表情）；其他人、以及「AI 写完整提示词」时的主角，外貌由 AI 写。选「只有多人同框的图」时单人图照旧用原来的写法；只画场景的图不用版面。用版面写的图不走「组装模板」（触发词、画风前缀 / 后缀照样加在整张图的描述里）。多张图时每一段各有各的版面；改了出图尺寸重画时坐标会跟着换算。<br>开着「参考 MOSS skill」时，skill 里讲官方 Layout JSON 的 §14 会原文附给它（每次多发约 1 千 token）。官方把这个接口标为实验性（Experimental）：框只约束位置，画出来不一定严丝合缝；觉得不如原来的写法，就选「只有多人同框的图」或「不用」。配图风格里的「固定内容」照样生效（主角的穿着、动作、表情进主角那一项，场景、镜头、光线进整张图的描述，AI 没写的由扩展补上）。漫画模式不看这一项（它本来就是版面）。AI 写的版面读不出来时会按「重试次数」重新请求；AI 没按版面写的图照常按字段出，🐞 的处理备注里会写。</div>
                     <div class="ctp-row ctp-mode-row">
                         <span class="ctp-mode-caption">提示词语言 <i class="ctp-q fa-solid fa-circle-question"></i></span>
                         <div class="ctp-mode-switch ctp-style-switch" id="ctp_moss_chinese" role="radiogroup" aria-label="MOSS-Image 提示词语言">

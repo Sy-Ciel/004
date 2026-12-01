@@ -562,7 +562,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
         : null;
     // bbox 版面 (MOSS-Image): pictures with people in them laid out with a box for each (see layoutRules).
     const when = comic ? '' : layoutWhen(preset);
-    const layout = when ? { when } : null;
+    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0 } : null;
     // The canvas a comic page or a laid-out picture is planned on (unknown while the parser picks the aspect ratio).
     const size = (comic || layout) && (presetResolution(preset) ?? (aspect ? null : baseSize(settings.comfy)));
     if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
@@ -1398,7 +1398,7 @@ export async function buildReplyInstruction() {
     const aspect = presetResolution(preset) ? null : { ratios: ASPECT_RATIOS, fallback: sizeAspect(settings.comfy) };
     // bbox 版面 (MOSS-Image): the main AI lays its pictures out the same way.
     const when = comic ? '' : layoutWhen(preset);
-    const layout = when ? { when } : null;
+    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0 } : null;
     const size = (comic || layout) && presetResolution(preset);
     if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
     const limit = comicPreset ? comicPages(preset) : sceneLimit(settings.parser);

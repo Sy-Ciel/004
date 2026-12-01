@@ -434,7 +434,7 @@ export const FKEY_NEGATIVE = `<|texture_and_style_neg|>photorealistic, real huma
 <|universal_anatomy_neg|>blurry, out of focus, lowres, censored, mosaic censoring, bar censor, ugly face, distorted face, overly squished grotesque cheek, worst quality, bad anatomy, fused bodies, fused legs, extra limbs, extra arms, extra legs, extra hands, three hands, extra fingers, mutated hands, fused fingers, six fingers, floating hand, watermark, signature<|/universal_anatomy_neg|>`;
 
 /** Bump when a stored setting needs a one-time migration (see migrateSettings in utils.js). */
-export const SETTINGS_VERSION = 12;
+export const SETTINGS_VERSION = 13;
 
 /**
  * The Gemini text models on Vertex AI offered before 获取模型 has read or tried them (November 2026, from Google's
@@ -578,9 +578,10 @@ export const DEFAULT_SETTINGS = {
         mossSkill: true,
         /**
          * MOSS-Image, bbox 版面: pictures laid out in MOSS-Image's JSON layout, a box (bbox) for every person —
-         * 'off' | 'others' (pictures with other people in them) | 'always' (any with someone in it); see layoutWhen.
+         * 'always' (any picture with someone in it) | 'others' (only those with other people in them) | 'off'; see
+         * layoutWhen. On from v1.83: ordinary pictures use it as comic pages always did.
          */
-        mossLayout: 'off',
+        mossLayout: 'always',
         /** 最前面的内容: text that opens every parser request, before the parser preset's System prompt. */
         prelude: '',
         /** 用工具调用返回结果: the independent API's model calls the submit_picture tool (see parserTool.js). */
