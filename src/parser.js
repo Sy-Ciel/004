@@ -1445,6 +1445,8 @@ export async function buildReplyInstruction() {
         : allowOthers
             ? `主角的表情写在 expression；这一刻和主角同场的人（没有预设的 NPC 也算）默认一起画进来，写在 others 里，每个人的表情写在 ta 自己的那一段${layout ? '（用版面写的图：每个人一项，各写各的）' : ''}`
             : '';
+    // The shot: by what the moment is about, not the same one every time.
+    const shots = `- 构图不要死板：${comic ? '每一格' : '每个块'}按它画的那一刻的重点来选景别、机位和主体在画面里的位置，不要每${comic ? '格' : '张图'}都是正面、居中、半身、平视${!comic && limit > 1 ? '；这一楼写几个块时，几张图的镜头要拉开' : ''}（具体写法见下面要求里的「${comic ? '漫画分镜' : '构图'}」）`;
     const faces = `- 表情要写活${others ? '，而且不要安错人' : ''}：这一段里每个人此刻是什么情绪、冲着谁，你最清楚——把它写成脸上看得见的样子（眉毛、眼睛、视线、嘴、脸颊），不要用 smiling、calm 这种一个词带过${others ? `；${others}，谁的表情就是谁的，不要把一个人的表情写到另一个人身上` : ''}。每个块按它画的那一刻写，前后两个块情绪变了，表情就要跟着变（具体写法见下面要求里的「${comic ? '漫画分镜' : '表情'}」）`;
     const count = limit > 1
         ? `- 一楼最多 ${limit} 个块。正文里时间、地点或画面明显变化时，在每一段写完的地方各写一个块；整楼都是同一个时间、同一个地方就只写一个，放在正文最后。最后一个块画的是这一楼结束时的样子\n- 每个块再加一个 label 字段：几个字说明这${comic ? '一页' : '张图'}画的是哪一段（例如 "清晨·门口"）`
@@ -1461,6 +1463,7 @@ export async function buildReplyInstruction() {
 ${count}
 - 块里只放一个 JSON 对象，不要代码块标记，不要解释；每个块都单独写全，不要写「同上」
 ${faces}
+${shots}
 - 正文照常写：不要在正文里提到配图块，也不要因为它改变正文的写法、长度和节奏
 - 图的位置就是块的位置：不要写 place、start、earlier_scenes 这些字段
 - 这一楼没有能画的内容时，可以不写块

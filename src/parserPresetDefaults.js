@@ -14,14 +14,14 @@ const MODEL_TEXT = {
         name: 'Krea 2',
         model: '文生图模型（Krea 2，擅长理解英文自然语言描述）',
         language: '所有字段值使用英文，写成具体、可视化的短语或短句',
-        camera: '如 medium shot、full body shot、close-up，以及机位角度',
+        camera: '如 "low-angle full body shot, the girl off-center on the right third, railing in the foreground"',
         others: '英文，自然语言',
     },
     anima: {
         name: 'Anima',
         model: '动漫文生图模型（Anima，用 Danbooru 风格的英文标签和英文描述训练）',
         language: '所有字段值使用英文 Danbooru 风格标签（小写，用空格代替下划线，例如 long hair、school uniform、looking at viewer；多个标签用英文逗号隔开，标签说不清的细节可以补一个很短的英文短语）',
-        camera: '如 upper body、cowboy shot、full body、close-up，以及 from above、from side 等机位',
+        camera: '如 cowboy shot、from below、dutch angle、depth of field',
         others: '英文 Danbooru 风格标签，每人一组，每组开头写这个人自己的人数标签（1girl / 1boy / 1other，不要写 2girls 这类合计，程序会把所有人的人数合计好放到最前面）',
     },
     /** Anima with the "英文自然语言" switch: the same model, written to in plain English sentences. */
@@ -29,7 +29,7 @@ const MODEL_TEXT = {
         name: 'Anima',
         model: '动漫文生图模型（Anima，能理解英文自然语言描述，也认识 Danbooru 标签）',
         language: '所有字段值使用英文自然语言，写成具体、可视化的短语或短句（不要写成逗号分隔的标签串）',
-        camera: '如 medium shot、full body shot、close-up，以及从上往下、侧面等机位',
+        camera: '如 "low-angle full body shot, the girl off-center on the right third, railing in the foreground"',
         others: '英文，自然语言',
     },
     /** MOSS-Image: a large text encoder (Qwen3.5 9B) that reads long English descriptions; anime or photo. */
@@ -37,7 +37,7 @@ const MODEL_TEXT = {
         name: 'MOSS-Image',
         model: '文生图模型（MOSS-Image，动漫和写实都能画，擅长理解英文自然语言描述）',
         language: '所有字段值使用英文，写成具体、可视化的短语或短句',
-        camera: '如 medium shot、full body shot、close-up，以及机位角度',
+        camera: '如 "low-angle full body shot, the girl off-center on the right third, railing in the foreground"',
         others: '英文，自然语言',
     },
 };
@@ -69,9 +69,9 @@ const LIMITS = {
     expression: { words: 12 },
     demeanor: { words: 3 },
     scene: { words: 6 },
-    camera: { words: 3 },
+    camera: { words: 18 },
     others: { words: 30 },
-    prompt: { words: 90 },
+    prompt: { words: 100 },
 };
 
 /**
@@ -85,7 +85,7 @@ const ANIMA_LIMITS = {
     expression: { tags: 6, words: 16 },
     demeanor: { tags: 2, words: 6 },
     scene: { tags: 10, words: 30 },
-    camera: { tags: 3, words: 8 },
+    camera: { tags: 6, words: 20 },
     lighting: { tags: 3, words: 10 },
     others: { tags: 12, words: 36 },
     prompt: { tags: 50, words: 120 },
@@ -231,29 +231,79 @@ function layoutRules(layout, mode, allowOthers) {
     return `版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。
 - 什么时候用：${when}
 - 用版面写的图：action、expression、demeanor、camera、lighting、others${mode === 'ai' ? '、prompt' : ''} 都写 ""，这些内容全部写进 layout；outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯
-- layout.summary.caption：整张图的英文描述，最多 60 个词：画面里有几个人、在做什么，地点、时间、光线，景别和机位。不要写画风词，不要写人名
+- layout.summary.caption：整张图的英文描述，最多 70 个词：画面里有几个人、在做什么，地点、时间、光线，以及景别、机位和构图（照上面「构图」那一条：主体在哪一侧、前景有什么、有没有纵深）。不要写画风词，不要写人名
 - layout.items：画面里看得见的每个人一项，"label": "character"，主角排在第一个，并加上 "main": true。每一项有 caption 和 bbox：
   - caption：英文，最多 60 个词。${main}；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
   - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
-  - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边）；几个人的框按正文里的站位左右排开——谁在左、谁在右、谁靠前；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
+  - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边，特写可以顶满画面）；几个人的框按正文里的站位排——谁在左、谁在右，靠前的人框大一些、低一些，靠后的人框小一些；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
   - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
 ${layout.fixed ? `- 【固定内容】照样要用：里面的 outfit、action、expression、demeanor 原样写进主角那一项的 caption，scene、camera、lighting 原样写进 summary.caption，不要改
 ` : ''}- ${canvas ? `${canvas}。` : ''}程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
 - ${layout.when === 'always'
-        ? '每个人都要有 bbox。位置拿不准时按正文的站位和常见的构图排（一个人就放在画面中间偏下，两个人左右各占一半），不要因为拿不准就不写 layout'
-        : '每个人都要有 bbox。位置拿不准时按正文的站位和常见的构图排（两个人左右各占一半），不要因为拿不准就改回字段'}`;
+        ? '每个人都要有 bbox。位置拿不准时按正文的站位和上面「构图」那一条排，不要因为拿不准就不写 layout'
+        : '每个人都要有 bbox。位置拿不准时按正文的站位和上面「构图」那一条排，不要因为拿不准就改回字段'}`;
 }
 
 /** The example of a picture laid out with boxes (made up, like the café it is set in): two people. */
 function layoutExample(mode) {
     const girl = mode === 'ai' ? `${EXAMPLE_GIRL[0].toUpperCase()}${EXAMPLE_GIRL.slice(1)}, ` : 'Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt, ';
     return {
-        summary: { caption: 'Medium shot at eye level of two people at the open glass door of a small café on a rainy afternoon: a girl holds the door while a young man steps in from the rain, warm indoor light against the grey wet street behind him.' },
+        summary: { caption: 'Low-angle medium shot from inside a small café on a rainy afternoon: a girl close to the camera on the right third holds the glass door open, a young man steps in from the rain a few paces behind her on the left, the door frame blurred in the foreground, warm indoor light against the grey wet street.' },
+        // (Composed, not two people lined up: what the example shows is what gets written.)
         items: [
-            { label: 'character', main: true, caption: `${girl}holding the glass door open with one hand, a bright welcoming smile, eyes on the young man.`, bbox: [12, 50, 100, 94] },
-            { label: 'character', caption: 'A tall young man with short brown hair in a soaked dark grey jacket, closing a black umbrella as he steps inside, a relieved half-smile, looking at the girl.', bbox: [6, 8, 100, 50] },
+            { label: 'character', main: true, caption: `${girl}turned three-quarters toward the door and holding it open with one hand, a bright welcoming smile, eyes on the young man.`, bbox: [8, 48, 100, 100] },
+            { label: 'character', caption: 'A tall young man with short brown hair in a soaked dark grey jacket, mid-step over the threshold while closing a black umbrella, a relieved half-smile, looking at the girl.', bbox: [20, 8, 90, 44] },
         ],
     };
+}
+
+/**
+ * How pictures are composed, in every preset's output rules: the shot follows what the moment is about — its size,
+ * the camera's angle and height, where the subject sits in the frame, something in front and depth behind, a body
+ * caught moving — instead of the same frontal, centred, waist-up picture every time; people sharing a frame are
+ * staggered, not lined up. The length is the story presets' own, said here too for presets that kept a shorter one.
+ * @param {boolean} several the floor may get more than one picture (their shots should differ)
+ * @param {boolean} layout bbox 版面: the boxes follow the composition
+ */
+function compositionRules(model, allowOthers, several, layout) {
+    const tags = model === 'anima';
+    const shorter = '（上面的要求里如果给了更短的上限，以这里为准）';
+    const focus = '先定这一刻最该被看到的是什么：表情和眼神 → 近景或特写；动作和姿态 → 全身或七分身，机位放低或侧一些；人和环境的关系（独处、赶路、刚到一个地方）→ 远景，人在画面里小一些；两个人之间的张力 → 过肩镜头，或者一前一后';
+    const place = '主体不必在正中间：放在左边或右边三分之一处，视线和动作的方向留出空间；身体、楼梯、桌沿、走廊形成的斜线比横平竖直更有动感。只有对峙、仪式感这类画面才用正中对称';
+    const depth = '给画面层次：前景放一点东西（门框、窗格、栏杆、桌上的杯子、垂下的树枝、另一个人的肩膀），主体在中间，后面有纵深（走廊尽头、窗外的街道）';
+    const motion = '姿态要有动势（写在 action 里）：抓动作进行到一半的瞬间——回头、探身、侧身倚着、重心落在一条腿上、伸手去够、头发和衣摆被带起来；不要写成面对镜头站直、双手垂在身侧';
+    const others = '多人同框不要排排站：不要所有人一样大、并排、都面对镜头。让一个人靠前、大一些（可以被画面边缘裁掉一部分），另一个人靠后、小一些；或者一坐一站、一正一侧、互相看着；三个人排成三角';
+    const change = `和【之前的配图输出】比：同一个地方连着几张图，景别或机位至少换一个（上一张是正面半身，这一张就换成近景、侧面或过肩）${several ? '；这一楼画几张时，几张图的景别要拉开（远景交代环境 → 中景画动作 → 近景画表情）' : ''}`;
+    const faithful = '构图要和正文一致：正文写她坐在窗边，就不能为了好看改成站在街上；【固定内容】里的 camera 原样使用';
+    const boxes = layout ? '用版面写的图：景别、机位和构图写进 summary.caption，bbox 照着它排——近景的人框大、可以顶到画面边缘，远景的人框小；靠前的人框比靠后的人大、位置低一些，可以互相重叠；主体放在三分线上，就把 ta 的框整体偏向一侧，不要把每个框都摆在正中间、几个人平分画面' : '';
+    if (tags) {
+        return [
+            '构图（不要死板）：每张图都是「正面、居中、半身、平视」，看几张就腻了。按这一刻要让人看到什么来定镜头，写进 camera。',
+            `- ${focus}`,
+            `- 用 Danbooru 的构图标签写，最多 ${ANIMA_LIMITS.camera.tags} 个标签${shorter}：景别 close-up、portrait、upper body、cowboy shot、full body、wide shot；机位 from above、from below、from side、from behind、straight-on、dutch angle、pov；其他 profile、looking back、foreshortening、perspective、depth of field、blurry background、blurry foreground、fisheye、motion blur。标签说不清的位置和前景，补一个很短的英文短语（如 "the girl off-center on the right, railing in the foreground"）`,
+            `- ${place}`,
+            `- ${depth}`,
+            `- ${motion}`,
+            allowOthers ? `- ${others}` : '',
+            `- ${change}`,
+            '- 每张图选最合适的一两种手法，不要把上面的标签全堆上去。例：camera 写 "cowboy shot, from below, dutch angle, depth of field"',
+            `- ${faithful}`,
+        ].filter(Boolean).join('\n');
+    }
+    const limit = model === 'anima-natural' ? ANIMA_LIMITS.camera.words : LIMITS.camera.words;
+    return [
+        '构图（不要死板）：每张图都是「正面、居中、半身、平视」，看几张就腻了。按这一刻要让人看到什么来定镜头，写进 camera。',
+        `- ${focus}`,
+        `- camera 写景别、机位和构图，最多 ${limit} 个英文单词${shorter}。景别：extreme close-up、close-up、medium close-up、medium shot、cowboy shot、full body shot、wide shot——不用每次都把人画全，近景、特写该裁就裁。机位：eye level、low angle（仰拍，有气势或压迫感）、high angle（俯拍，显得弱小、亲近，也适合拍躺着、坐在地上的人）、top-down view、over-the-shoulder shot、from behind（背影、望向远处）、side view / profile、three-quarter view、dutch angle（倾斜，不安或动感）、POV（从对方眼里看过去）`,
+        `- ${place}`,
+        `- ${depth}；可以写 shallow depth of field、blurred foreground`,
+        `- ${motion}`,
+        allowOthers ? `- ${others}` : '',
+        `- ${change}`,
+        '- 每张图选最合适的一两种手法，写成具体的画面，不要把上面的词全堆上去。例：camera 写 "low-angle full body shot, the girl off-center on the right third, stair railing blurred in the foreground"',
+        `- ${faithful}`,
+        boxes ? `- ${boxes}` : '',
+    ].filter(Boolean).join('\n');
 }
 
 function promptRule(allowOthers, model) {
@@ -412,7 +462,7 @@ function comicRules(comic, place = false) {
     return `漫画分镜（这一楼画成${several ? ` 1–${comic.pages} 页` : '一页'}${comic.dialogue ? '带对白的' : ''}彩色漫画，${several ? '每一页' : ''}用 MOSS-Image 的 JSON 版面格式写在${several ? ' pages 里那一页的' : ''} layout 里）：
 ${pages}- ${several ? '每一页的' : ''}格数：按剧情分 ${panels}。只有一个瞬间就少分几格；有几个连续的动作、几轮对话，就按时间顺序多分几格。每一格画一个瞬间，${last}是【当前楼层】结束时的那一刻；pending 里还没做的事不能画
 - now_doing、now_wearing 写${last}那一刻；前面的格子按各自那一刻画（这一楼里换了衣服，换之前的格子还穿原来的）
-- 排版：${canvas}从上到下、从左到右阅读。格子铺满整页，格子之间只留很窄的间隙；可以有横跨整行的大格，也可以一行并排两三格。镜头要有变化：远景交代地点，中景、近景表现动作和对话，特写表现情绪
+- 排版：${canvas}从上到下、从左到右阅读。格子铺满整页，格子之间只留很窄的间隙；可以有横跨整行的大格，也可以一行并排两三格。镜头要有变化：远景交代地点，中景、近景表现动作和对话，特写表现情绪；机位也要变（俯拍、仰拍、过肩、侧面、背影），人物不要每一格都正面站在格子正中——可以偏在一侧、被格子边缘裁掉一部分，前景放一点东西拉开层次，姿态抓动作进行到一半的瞬间
 - layout.summary：meta 写 ["comic", "multi_panel", "digital_painting"]，canvas 写 "multi_panel"（只有 1 格时这两处的 multi_panel 都换成 single）；caption 是整页的英文描述，最多 80 个词：几格、怎么排，这一页讲的事、出场的人、地点、时间、情绪、色调和光线${comic.dialogue ? '，以及文字的样子（例如 crisp Chinese dialogue text in clean white speech bubbles）' : ''}
 - layout.items：按阅读顺序一格一格写：先写这一格本身，再写这一格里的人和文字。每一项都有 label、caption、bbox，文字还有 text：
   - 格子："label": "object"，caption 先写这一格在哪（例如 "Top horizontal panel: "、"Bottom-left vertical panel: "），再写这一格的英文描述，最多 40 个词：景别和机位、谁在做什么、背景、光线。只有 1 格时不写格子这一项，这一格的描述写进 summary.caption
@@ -595,6 +645,7 @@ export function buildOutputRules(mode, allowOthers = false, model = 'krea2', neg
         allowOthers ? othersRules(model) : '',
         absent ? absentRules(model, mode, absent.auto) : '',
         expressionRules(model, allowOthers, mode),
+        compositionRules(model, allowOthers, scenes > 1, !!layout),
         mode === 'ai' ? promptRule(allowOthers, model) : '',
         layout ? layoutRules({ ...layout, aspect: !!aspect }, mode, allowOthers) : '',
         negative ? negativeRules(model) : '',
@@ -639,7 +690,7 @@ function animaStorySystem() {
 - 在做什么、什么动作：action 写身体姿势（standing / sitting / kneeling / squatting / lying）、手在做什么、拿着什么、和周围东西的互动，${limit('action')}；不要只写 dynamic pose 这类笼统的词
 - 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}，其中要有 ta 此刻的表情；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
 - 环境：scene 写背景：indoors / outdoors、时代或风格、地点类型、看得见的主要背景物件、时间、天气，例如 "indoors, classroom, desk, chair, chalkboard, window, day"、"outdoors, fantasy, forest, tree, dirt road, night, moon"，${limit('scene')}；不要写楼层（第几楼、几层、xx 楼）、门牌号、地名、建筑名
-- camera 写景别和机位（${text.camera}），${limit('camera')}；lighting 写看得见的光线（如 sunlight、backlighting、dim lighting），${limit('lighting')}，没有特别的光线就写 ""
+- 镜头和构图：camera 写景别、机位和构图（${text.camera}），${limit('camera')}，不要每张图都一样（见下面「构图」那一条）；lighting 写看得见的光线（如 sunlight、backlighting、dim lighting），${limit('lighting')}，没有特别的光线就写 ""
 - prompt（只在要求写 prompt 时）：不算画质标签和触发词，${limit('prompt')}；同样写上面这几项
 
 要点：
@@ -664,7 +715,7 @@ function storySystem(model) {
     const limit = field => story.limit(LIMITS[field]);
     return `你是一名专业的 AI 绘图提示词工程师，为${text.model}写提示词。读懂剧情，把【目标角色】在【当前楼层】结束时刻的画面，用最简短的话整理成下面几项，输出一个 JSON 对象。
 
-不要繁琐：每项只抓要点，长度是上限不是目标，能更短就更短。多写的词只会冲淡重点，让模型画错。只有表情例外：表情要写具体，不要一个词带过。
+不要繁琐：每项只抓要点，长度是上限不是目标，能更短就更短。多写的词只会冲淡重点，让模型画错。只有表情和构图例外：表情要写具体，不要一个词带过；镜头要按这一刻来选，不要每张图一个样。
 
 只写这几项：
 - 角色：就是【目标角色】，名字填在 target；外貌按下面「外貌」那一条处理，不用你另外描写
@@ -673,7 +724,7 @@ function storySystem(model) {
 - 在做什么、什么动作：action 写此刻在做什么、身体姿势（站 / 坐 / 跪 / 蹲 / 躺）、手在做什么，${limit('action')}；不要只写 dynamic pose 这类笼统的词，也不要逐个肢体罗列
 - 和谁：和别人一起时，在 action 里写出和谁在做什么（不写名字，写 a young man、an old woman 这类称呼）。输出格式里有 others 字段时，同框的人写进 others，每人${limit('others')}，其中要有 ta 此刻的表情；没有 others 字段时，画面里只有目标角色一个人，对方不入镜，action 只写角色自己的动作
 - 大概的环境：scene 只写时代或风格 + 地点类型，例如 ${story.scene}，${limit('scene')}；不要写楼层（第几楼、几层、xx 楼）、门牌号、地名、建筑名，也不要罗列家具和摆设
-- camera 写一个景别（${text.camera}），${limit('camera')}；lighting 没有特别的光线就写 ""
+- 镜头和构图：camera 写景别、机位和构图（${text.camera}），${limit('camera')}，不要每张图都一样（见下面「构图」那一条）；lighting 没有特别的光线就写 ""
 - prompt（只在要求写 prompt 时）：不算角色设定的外貌，${limit('prompt')}；同样只写上面这几项
 
 要点：
@@ -701,13 +752,14 @@ export function fingerprint(text) {
 }
 
 /**
- * Earlier built-in story prompts: up to v1.23, v1.24, and the ones up to v1.78 (Krea 2's short one of v1.25; Anima's
- * short one of v1.25 to v1.38 and its tag list of v1.39; MOSS-Image's), before the face got its room (v1.79).
+ * Earlier built-in story prompts: up to v1.23, v1.24, the ones up to v1.78 (Krea 2's short one of v1.25; Anima's
+ * short one of v1.25 to v1.38 and its tag list of v1.39; MOSS-Image's), before the face got its room (v1.79), and
+ * those of v1.79 to v1.83, before the shot did (v1.84).
  */
 const PREVIOUS_STORY = {
-    krea2: ['807:cda41aea', '1532:d6d556eb', '1447:f2798d64'],
-    anima: ['939:558892a3', '1641:584cb314', '1712:c9dcdba5', '2228:d8c2708c'],
-    moss: ['1460:9494c87e'],
+    krea2: ['807:cda41aea', '1532:d6d556eb', '1447:f2798d64', '1569:e7add7c6'],
+    anima: ['939:558892a3', '1641:584cb314', '1712:c9dcdba5', '2228:d8c2708c', '2308:f879a482'],
+    moss: ['1460:9494c87e', '1582:8c578370'],
 };
 
 /** Whether a story preset still has an earlier built-in prompt nobody edited (it is upgraded, see migrateSettings). */

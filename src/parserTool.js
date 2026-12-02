@@ -17,7 +17,7 @@ const PICTURE = {
     expression: text('主角这一刻脸上看得见的表情（眉眼、嘴、脸颊、视线），只写主角自己的'),
     demeanor: text('主角的心情和神态'),
     scene: text('场景'),
-    camera: text('镜头'),
+    camera: text('镜头：景别、机位角度和构图'),
     lighting: text('光线'),
     others: text('同框的其他人：每人的外貌、穿着、位置、动作和 ta 自己的表情'),
     rating: text('安全分级（Anima）'),
