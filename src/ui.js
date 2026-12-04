@@ -32,6 +32,7 @@ import { DISPLAY_KEYS, SHARED_COMFY_KEYS, SHARED_PARSER_KEYS, currentMode, modeL
 import { resetPanelForMode, resetPanelGeometry } from './panel.js';
 import { bindPickers, getPath, readInput, registerPickerList, registerPickerOwner, renderPicker, renderPickers, setPath, writeInput } from './form.js';
 import { openRouterWebsite, plugConnection, plugModel, plugModelList } from './plug.js';
+import { MAX_PICTURES, sceneLimit } from './parserPresets.js';
 import { initParserPresetUi, refreshParserPresetUi } from './ui-parser-presets.js';
 import { applyCardParamPreset, initParamPresetUi, refreshParamPresetUi } from './ui-param-presets.js';
 import { initRenderProfileUi, refreshRenderProfileUi, refreshRenderProfileUsage, resetRenderProfileSelection } from './ui-render-profiles.js';
@@ -158,6 +159,28 @@ function updateSlgUi() {
     $('#ctp_slg_state')
         .text(`${comfy.slg ? '' : '现在关着。打开后：'}${describeSlg(comfy)}${warnings.length ? `。${warnings.join('；')}` : ''}`)
         .toggleClass('ctp-warn', warnings.length > 0);
+}
+
+/**
+ * 一楼画几张: one choice for two settings — 1 = 多张图 off, 2–8 = on with that many pictures at most. How many of
+ * them (画多少) only matters with more than one.
+ */
+function updateSceneCountUi() {
+    const { parser } = getSettings();
+    $('#ctp_scene_count').val(String(sceneLimit(parser) || 1));
+    $('#ctp_scene_density').toggleClass('ctp-dim', !parser.multiScene).prop('disabled', !parser.multiScene);
+}
+
+function initSceneCount() {
+    $('#ctp_scene_count').on('change', function () {
+        const count = Math.trunc(Number(this.value)) || 1;
+        const { parser } = getSettings();
+        parser.multiScene = count > 1;
+        if (count > 1) parser.maxScenes = Math.min(MAX_PICTURES, count);
+        saveSettings();
+        updateSceneCountUi();
+    });
+    updateSceneCountUi();
 }
 
 /**
@@ -1712,6 +1735,7 @@ export async function initSettingsUi() {
     initHelp(root);
     initFolds(root);
     initParserPresetUi();
+    initSceneCount();
     initResolution();
     updateSizeVisibility();
     updateMegapixels();
@@ -1813,6 +1837,7 @@ export function syncSettingsUi() {
     document.querySelectorAll('.ctp-settings [data-ctp]').forEach(element => {
         writeInput(element, getPath(settings, element.dataset.ctp));
     });
+    updateSceneCountUi();
     renderPickers();
     refreshTargetSelect();
     refreshParserPresetUi();

@@ -354,12 +354,17 @@ function aspectRules(aspect) {
 - 拿不准就写 ${aspect.fallback}`;
 }
 
+/** What makes a moment worth a picture of its own (多张图 with 多 or 最多; the main AI's blocks too). */
+export const PICTURE_MOMENTS = '换了时间或地点；有人进场或离开；关键的动作或互动（拥抱、递东西、打斗、摔倒、亮出某样东西）；情绪明显转折（从笑到哭、从僵持到和解）；换了衣服，或者姿势明显变了；出现了一样重要的东西或景象';
+
 /**
- * Only with 多张图 (parser.multiScene): a floor whose text moves on to another time or place gets a picture for
- * each earlier part as well, in `earlier_scenes`; the main fields stay the end of the floor.
+ * Only with 多张图 (parser.multiScene): a floor gets pictures of its earlier parts as well, in `earlier_scenes`; the
+ * main fields stay the end of the floor.
  * @param {number} scenes Pictures per floor at most, the end of the floor included
+ * @param {'change' | 'moments' | 'full'} density how many of them: only when the text moves on to another time or
+ *   place, one for every moment worth a picture, or as many as allowed (parser.sceneDensity)
  */
-function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = false, place = false, absent = false, rating = false, layout = false) {
+function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = false, place = false, absent = false, rating = false, layout = false, density = 'change') {
     const fields = ['outfit', 'action', 'expression', 'demeanor', 'scene', 'camera', 'lighting'];
     if (allowOthers) fields.push('others');
     if (rating) fields.push('rating');
@@ -376,9 +381,24 @@ function scenesRules(scenes, mode = 'fixed', allowOthers = false, negative = fal
     const last = place
         ? '主字段永远写结束时刻（最后一段），不要再放进 earlier_scenes'
         : '主字段永远写结束时刻（最后一段），不要再放进 earlier_scenes；顶层再写一个 start：最后这一段从【当前楼层】第几段开始（编号数字）。earlier_scenes 是 [] 时，顶层 start 写 0';
-    return `多张图：这一楼的正文如果明显分成了前后几个时间段或场景（例如前半段是晚上，后半段跳到了第二天早上；或者从酒馆换到了森林），除了主字段写的结束时刻这一张，再为前面的每一段各写一张，按时间顺序放进 earlier_scenes（最多 ${scenes - 1} 个）：
-- 只有时间、地点或画面明显变化才分开；整段都是同一个时间段、同一个场景时，earlier_scenes 写 []（只出一张图）
-- 每一段是一个对象：label（中文，几个字说明是哪一段，例如「前半段·深夜」）；${anchor}；再加上和主字段一样的画面字段（${fields.join('、')}），全部按那一段当时的情况写，规则和长度限制都一样；那一段的衣服、地点、光线和结束时刻不一样，就按那一段写，表情也按那一段当时的情绪写（几张图的表情通常不一样）
+    // How many: only when the time or place changes (as it always was), one for every moment worth a picture, or as
+    // many as the floor is allowed.
+    const different = '每张图都要和前后两张看得出不同（不同的动作、表情，镜头照「构图」那一条拉开），不要把同一个画面画两遍；只有对话或心理活动、画面没有变化的段落不单独画';
+    const lead = density === 'full'
+        ? `多张图（尽量画满）：这一楼尽量画满 ${scenes} 张——除了主字段写的结束时刻这一张，前面再画 ${scenes - 1} 张，按时间顺序放进 earlier_scenes：
+- 把正文按内容顺序分成 ${scenes} 段（不需要换时间或地点，一段可以只有一两个自然段），每一段挑最有画面感的那个瞬间画一张（${PICTURE_MOMENTS}）
+- 正文太短、实在分不出 ${scenes} 个不同的画面时可以少画，但只要正文不止一个画面，就不要只画一张
+- ${different}`
+        : density === 'moments'
+            ? `多张图（多画，不要省）：这一楼不只画结束时刻的一张——正文里每个值得画的瞬间各画一张，按时间顺序放进 earlier_scenes（最多 ${scenes - 1} 个；主字段照旧写结束时刻）：
+- 值得画的瞬间：${PICTURE_MOMENTS}
+- 每个瞬间连同它前后的那几句正文算「一段」：不需要换时间或地点，一段可以只有一两个自然段
+- 正文有四五段以上、发生了不止一件事时，通常要画 ${Math.min(3, scenes)} 张${scenes > 3 ? '或更多' : ''}；只有整楼很短、从头到尾只有一个画面时才只画一张（earlier_scenes 写 []）
+- ${different}`
+            : `多张图：这一楼的正文如果明显分成了前后几个时间段或场景（例如前半段是晚上，后半段跳到了第二天早上；或者从酒馆换到了森林），除了主字段写的结束时刻这一张，再为前面的每一段各写一张，按时间顺序放进 earlier_scenes（最多 ${scenes - 1} 个）：
+- 只有时间、地点或画面明显变化才分开；整段都是同一个时间段、同一个场景时，earlier_scenes 写 []（只出一张图）`;
+    return `${lead}
+- 每一段是一个对象：label（中文，几个字说明是哪一段，例如${density === 'change' ? '「前半段·深夜」' : '「前半段·深夜」「门口·递信」'}）；${anchor}；再加上和主字段一样的画面字段（${fields.join('、')}），全部按那一段当时的情况写，规则和长度限制都一样；那一段的衣服、地点、光线和结束时刻不一样，就按那一段写，表情也按那一段当时的情绪写（几张图的表情通常不一样）
 - ${last}${absent ? `
 - 某一段里目标角色不在画面里时，那一段的对象里同样写 absent、target、looks（规则同「画谁不在画面里」）；那一段一个人都没有就 target 写 ""` : ''}
 - 「画面时刻是当前楼层结束的那一刻」只管主字段；earlier_scenes 画的就是前面已经发生过的那几段`;
@@ -565,7 +585,7 @@ function comicFormat(comic, negative, aspect, place, absent) {
  * For a custom system prompt without {{output_rules}} that keeps its own output format: only the rules of the
  * extra fields asked for (negative, aspect, earlier scenes), plus the fields to add to that format.
  */
-export function extraOnlyRules(model, negative = false, aspect = null, scenes = 0, place = false, absent = null) {
+export function extraOnlyRules(model, negative = false, aspect = null, scenes = 0, place = false, absent = null, density = 'change') {
     const fields = [
         absent ? '"absent"（true / false）、"target"（字符串）、"looks"（字符串）' : '',
         negative ? '"negative"（字符串，没有就写 ""）' : '',
@@ -579,7 +599,7 @@ export function extraOnlyRules(model, negative = false, aspect = null, scenes = 
         negative ? negativeRules(model) : '',
         aspect ? aspectRules(aspect) : '',
         place ? PLACE_RULE : '',
-        scenes > 1 ? scenesRules(scenes, 'fixed', false, negative, place, !!absent) : '',
+        scenes > 1 ? scenesRules(scenes, 'fixed', false, negative, place, !!absent, false, false, density) : '',
         `在你输出的 JSON 里再加 ${fields.join('、')} 字段。`,
     ].filter(Boolean).join('\n\n');
 }
@@ -622,9 +642,10 @@ function outputFormat(mode, allowOthers, negative = false, aspect = null, scenes
  *   picture fields; no earlier scenes.
  * - layout: bbox 版面 (MOSS-Image), { when, width, height } — pictures with people in them laid out with a box for
  *   each (field `layout`, see layoutRules); not with comic.
+ * - density: with scenes, how many pictures the floor gets ('change' | 'moments' | 'full', see scenesRules).
  * Anima (tags or sentences) also gets its official tag order and writes each picture's safety tag (field `rating`).
  */
-export function buildOutputRules(mode, allowOthers = false, model = 'krea2', negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null, layout = null) {
+export function buildOutputRules(mode, allowOthers = false, model = 'krea2', negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null, layout = null, density = 'change') {
     if (comic) {
         return [
             TIMELINE_RULES,
@@ -651,7 +672,7 @@ export function buildOutputRules(mode, allowOthers = false, model = 'krea2', neg
         negative ? negativeRules(model) : '',
         aspect ? aspectRules(aspect) : '',
         place ? PLACE_RULE : '',
-        scenes > 1 ? scenesRules(scenes, mode, allowOthers, negative, place, !!absent, anima, !!layout) : '',
+        scenes > 1 ? scenesRules(scenes, mode, allowOthers, negative, place, !!absent, anima, !!layout, density) : '',
         outputFormat(mode, allowOthers, negative, aspect, scenes, place, absent, anima, layout),
     ].filter(Boolean).join('\n\n');
 }

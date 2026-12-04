@@ -570,10 +570,15 @@ export const DEFAULT_SETTINGS = {
         ignoreTags: 'advice',
         /** The character card's name is not shown to the parser (AI messages are labelled 正文); see speakerLabel. */
         hideCharName: false,
-        /** 多张图: a floor whose text moves on to another time or place gets a picture for each earlier part too. */
+        /** 多张图: a floor gets pictures of its earlier parts too (how many of them: sceneDensity). */
         multiScene: false,
         /** Pictures per floor at most, the end of the floor included (2–8). */
         maxScenes: 3,
+        /**
+         * With 多张图, how many pictures a floor gets: 'change' (only when the text moves on to another time or
+         * place, as up to v1.84) | 'moments' (one for every moment worth a picture) | 'full' (as many as allowed).
+         */
+        sceneDensity: 'moments',
         /** MOSS-Image: the parser also reads a few sections of Moeblack's MOSS-Image prompt skill (see mossSkill.js). */
         mossSkill: true,
         /**

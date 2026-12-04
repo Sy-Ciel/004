@@ -109,6 +109,25 @@
                     <select class="text_pole" id="ctp_target"></select>
                 </div>
                 <div class="ctp-help">这一楼的主角。「自动」= 让解析模型从 {{user}}、当前角色和所有预设里挑本楼的主角。主角不在画面里时怎么办，在「配图规则」里设置。</div>
+                <div class="ctp-row ctp-mode-row" id="ctp_scene_row">
+                    <span class="ctp-mode-caption">一楼画几张 <i class="ctp-q fa-solid fa-circle-question"></i></span>
+                    <select class="text_pole" id="ctp_scene_count" title="每一楼最多画几张图">
+                        <option value="1">1 张（只画这一楼结束时）</option>
+                        <option value="2">最多 2 张</option>
+                        <option value="3">最多 3 张</option>
+                        <option value="4">最多 4 张</option>
+                        <option value="5">最多 5 张</option>
+                        <option value="6">最多 6 张</option>
+                        <option value="7">最多 7 张</option>
+                        <option value="8">最多 8 张</option>
+                    </select>
+                    <select class="text_pole" data-ctp="parser.sceneDensity" id="ctp_scene_density" title="在上限之内画多少张">
+                        <option value="change">少：换了时间或地点才多画</option>
+                        <option value="moments">多：每个看点画一张</option>
+                        <option value="full">最多：尽量画满</option>
+                    </select>
+                </div>
+                <div class="ctp-help">一楼画几张图（以前叫「多张图」，在「配图规则」里）。左边是上限：选 1 张 = 每楼只画结束时的画面；选 2–8 张 = 一楼可以画几张，按时间顺序显示在这一楼，最后一张是这一楼结束时的样子。右边是在上限之内画多少：<br><b>少</b> = 只有正文换了时间或地点才多画一张，整楼同一个场景就只画一张（v1.84 以前就是这样）；<br><b>多</b>（默认）= 每个值得画的瞬间各画一张：换了时间或地点、有人进场或离开、关键的动作或互动、情绪明显转折、换了衣服或姿势明显变了、出现了重要的东西。正文有四五段以上时通常会画 3 张左右；<br><b>最多</b> = 尽量画满上限：把正文分成几段，每段挑最有画面感的瞬间画一张，只有正文太短时才少画。<br>由解析 AI（「提示词和正文一起出」时是正文 AI）按这个要求来分；每张图都要和前后两张看得出不同，镜头也会拉开（见「构图」）。多一张就多一次出图时间。解析 AI 要在一次回答里把几张图都写出来，「最大输出」低于需要时这次自动调高（选「多」「最多」时：3 张约 2500，4 张约 3000，8 张约 5000；MOSS-Image 用 bbox 版面写的图更长，4 张约 4000；选「少」时 5 张起才调）。「提示词和正文一起出」时，每个配图块都算在正文 AI 的回复长度里（一张大约 300–700 token），张数多就把酒馆的「最大回复长度」调高一些，免得正文写不完。漫画模式画几页看配图风格里的「每楼最多几页」，不看这一项。所有模型模式共用。</div>
                 <div class="ctp-buttons">
                     <div class="menu_button" id="ctp_generate_last">为最新楼层生成</div>
                     <div class="menu_button" id="ctp_debug_chat">查看各楼层提示词</div>
@@ -127,13 +146,13 @@
             <!-- ============ 配图规则 ============ -->
             <div class="inline-drawer ctp-sub" data-sub="rules">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <span class="ctp-sub-title"><i class="fa-solid fa-list-check fa-fw"></i><b>配图规则</b><small>每隔几楼 · 多张图 · 截断的回复 · 画图指令</small></span>
+                    <span class="ctp-sub-title"><i class="fa-solid fa-list-check fa-fw"></i><b>配图规则</b><small>提示词由谁写 · 每隔几楼 · 截断的回复 · 画图指令</small></span>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
                 <div class="inline-drawer-content">
                     <h4>提示词由谁写</h4>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="parser.inReply"><span>提示词和正文一起出（正文 AI 直接写，不调用解析模型） <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
-                    <div class="ctp-help">打开后，写正文的 AI 在回复里顺便写好配图：每张图一个隐藏的「配图提示词」块，紧跟在这张图画的那段正文后面（正文 1 → 配图 1 → 正文 2 → 配图 2……）。图就显示在块的位置；画什么、画几张（在「多张图」的上限内）、横图还是竖图，都由正文 AI 决定，像素数照「出图参数」里的分辨率。正文还在输出时，写完一个块，那张图就先送去 ComfyUI，画好就直接显示在块的位置，不用等整条回复写完。<br>不再调用「解析模型」，省一次请求的时间和费用。写法规则照用当前的配图风格（解析预设）、角色预设的外貌、「画谁不在画面里」这些设置；这份说明会加进每次发给正文 AI 的内容里（默认设置下六千到八千字：写法规则、表情和同场人物的要求、输出格式），点下面的按钮可以看。块对读者隐藏，编辑消息时能看到；正文 AI 这一楼没写块就不配图。🔄 重新解析会重新读这一楼的块；画图指令 <code>[[ ]]</code> 交给正文 AI，在下一次回复里生效。</div>
+                    <div class="ctp-help">打开后，写正文的 AI 在回复里顺便写好配图：每张图一个隐藏的「配图提示词」块，紧跟在这张图画的那段正文后面（正文 1 → 配图 1 → 正文 2 → 配图 2……）。图就显示在块的位置；画什么、横图还是竖图由正文 AI 决定，画几张照设置最上面的「一楼画几张」（上限几张、画得多还是少），像素数照「出图参数」里的分辨率。正文还在输出时，写完一个块，那张图就先送去 ComfyUI，画好就直接显示在块的位置，不用等整条回复写完。<br>不再调用「解析模型」，省一次请求的时间和费用。写法规则照用当前的配图风格（解析预设）、角色预设的外貌、「画谁不在画面里」这些设置；这份说明会加进每次发给正文 AI 的内容里（默认设置下六千到八千字：写法规则、表情和同场人物的要求、输出格式），点下面的按钮可以看。块对读者隐藏，编辑消息时能看到；正文 AI 这一楼没写块就不配图。🔄 重新解析会重新读这一楼的块；画图指令 <code>[[ ]]</code> 交给正文 AI，在下一次回复里生效。</div>
                     <div id="ctp_inreply_opts">
                         <label class="ctp-inline">正文 AI 能看到最近 <input type="number" class="text_pole" min="0" max="50" step="1" data-ctp="parser.replyBlockDepth" data-type="int"> 楼的配图提示词块 <i class="ctp-q fa-solid fa-circle-question"></i></label>
                         <div class="ctp-help">更早楼层里的配图提示词块，发给正文 AI 时会去掉：省 token，也免得正文 AI 照抄旧的画面。留最近一两楼，正文 AI 能照着格式写，衣服也更连贯；0 = 全部去掉。聊天记录里保存的正文不变。</div>
@@ -150,19 +169,7 @@
                     <div class="ctp-help">酒馆不记录回复是怎么结束的，所以看回复本身：&lt;game&gt;（「解析内容」里设的正文标签）、<code>```</code> 代码块或状态栏开了头没写完，或者写满了「最大回复长度」、停在句子中间，算被截断；回复里是接口 / 反代的拦截提示（PROHIBITED_CONTENT、content_filter、Content Exists Risk、blockReason 等），或者没有正文、只有一小段「抱歉，我无法……」「内容违规 / 被过滤」之类的话，算被拦截。这样的楼层不请求解析模型、不自动配图，会弹提示；点「继续」把回复写完后会重新判断。手动生成照常。<br>这个判断是看回复本身猜的，可能误判（正文其实写完了，只是漏了结束标签之类），所以它不会取消已经在画的图：开着「提示词和正文一起出」时，正文里已经写好的配图提示词照常出图，弹的提示会写明是哪一条判成了截断；一个写完的配图块都没有才不配图。这样配了图的楼层，再点「继续」写完后会按完整的正文重新配图。</div>
 
                     <h4>一楼画几张、画谁</h4>
-                    <div class="ctp-row ctp-wrap-row ctp-center-row">
-                        <label class="checkbox_label"><input type="checkbox" data-ctp="parser.multiScene"><span>多张图：正文换了时间或地点时，每一段各画一张 <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
-                        <label class="ctp-inline">最多 <select class="text_pole" data-ctp="parser.maxScenes" data-type="int">
-                            <option value="2">2</option>
-                            <option value="3">3</option>
-                            <option value="4">4</option>
-                            <option value="5">5</option>
-                            <option value="6">6</option>
-                            <option value="7">7</option>
-                            <option value="8">8</option>
-                        </select> 张</label>
-                    </div>
-                    <div class="ctp-help">由解析 AI 自动判断：比如前半段是晚上、后半段跳到了第二天早上，就画两张（先晚上，再早上）；整段都是同一个时间、同一个地方就只画一张。几张图按时间顺序显示在这一楼，最后一张是这一楼结束时的样子。多一张就多一次出图时间。最多可以选 8 张；超过 4 张时解析 AI 要一次写很多段，「最大输出」低于需要时这次自动调高（5 张约 3500，8 张约 5000）。所有模型模式共用。</div>
+                    <small class="ctp-hint">一楼画几张图（多张图）现在在设置最上面的「一楼画几张」里：上限几张，以及画得多还是少。</small>
                     <label class="checkbox_label"><input type="checkbox" data-ctp="absentFallback"><span>画谁不在画面里时，改画画面里的人或场景（关掉 = 这一楼不配图） <i class="ctp-q fa-solid fa-circle-question"></i></span></label>
                     <div class="ctp-help">比如主角选了 {{user}}，这一楼却只写了别的人物：解析 AI 改画这一楼的主要人物（有角色预设的用预设的外貌和角色 LoRA，没有的按正文写外貌）；一个人都没有就只画场景。所有模型模式共用。</div>
 

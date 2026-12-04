@@ -29,7 +29,7 @@ export function promptMode() {
 }
 
 export function outputRules(mode, allowOthers = false, negative = false, aspect = null, scenes = 0, place = false, absent = null, comic = null, layout = null) {
-    return buildOutputRules(mode === 'ai' ? 'ai' : 'fixed', allowOthers, promptStyle(), negative, aspect, scenes, place, absent, comic, layout);
+    return buildOutputRules(mode === 'ai' ? 'ai' : 'fixed', allowOthers, promptStyle(), negative, aspect, scenes, place, absent, comic, layout, sceneDensity());
 }
 
 /**
@@ -47,8 +47,19 @@ export function layoutWhen(preset = activeParserPreset()) {
 
 /** Just the extra fields' rules (negative, aspect, earlier scenes, place, absent target), for custom system prompts that keep their own format. */
 export function extraFieldRules(negative, aspect, scenes = 0, place = false, absent = null) {
-    return extraOnlyRules(promptStyle(), negative, aspect, scenes, place, absent);
+    return extraOnlyRules(promptStyle(), negative, aspect, scenes, place, absent, sceneDensity());
 }
+
+/**
+ * With 多张图, how many pictures a floor gets (the setting parser.sceneDensity): 'change' — only when the text moves
+ * on to another time or place; 'moments' — one for every moment worth a picture; 'full' — as many as allowed.
+ */
+export function sceneDensity(parser = getSettings().parser) {
+    return ['change', 'moments', 'full'].includes(parser.sceneDensity) ? parser.sceneDensity : 'moments';
+}
+
+/** What each choice is called in the settings. */
+export const DENSITY_LABELS = { change: '换了时间或地点才多画', moments: '每个看点画一张', full: '尽量画满' };
 
 /** The most pictures a floor can get: 多张图's pictures, or a comic's pages. */
 export const MAX_PICTURES = 8;

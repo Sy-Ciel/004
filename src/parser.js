@@ -3,7 +3,7 @@ import { KREA2_REFINE_INSTRUCTIONS, MODEL_KREA2, MODEL_MOSS, PARSED_FIELDS, STAT
 import { pendingHints } from './hints.js';
 import { currentIndex } from './markup.js';
 import { chinesePrompt, currentMode, floorMode, imageMode, modeLabel, promptStyle } from './modes.js';
-import { CHINESE_PROMPT_RULE, NATURAL_STYLE_RULE } from './parserPresetDefaults.js';
+import { CHINESE_PROMPT_RULE, NATURAL_STYLE_RULE, PICTURE_MOMENTS } from './parserPresetDefaults.js';
 import { mossSkillBlock } from './mossSkill.js';
 import { TOOL_NAME, TOOL_REMINDER, TOOL_RULE, toolArguments, toolBody, toolDeclaration, usesTool } from './parserTool.js';
 import { PROVIDERS, nativeProvider, providerOf, providerUrl, usesFlex } from './providers.js';
@@ -11,7 +11,7 @@ import { openRouterWebsite, plugConnection, plugModel, plugRequest } from './plu
 import { ReplyScanner } from './partial.js';
 import { readStream, streamError } from './stream.js';
 import { callVertex } from './vertex.js';
-import { activeParserPreset, allowsOthers, extraFieldRules, layoutWhen, outputRules, parseFixedFields, presetResolution, promptMode, sceneLimit } from './parserPresets.js';
+import { DENSITY_LABELS, activeParserPreset, allowsOthers, extraFieldRules, layoutWhen, outputRules, parseFixedFields, presetResolution, promptMode, sceneDensity, sceneLimit } from './parserPresets.js';
 import { negativeCounts } from './renderProfiles.js';
 import { ASPECT_RATIOS, baseSize, parseAspect, parserPicksAspect, sizeAspect } from './resolution.js';
 import { describeThinking, profileThinking, thinkingBody, thinkingMaxTokens, thinkingOmits } from './thinking.js';
@@ -42,11 +42,26 @@ function comicMinTokens(pages) {
 }
 
 /**
- * 多张图 with more than 4 pictures: the parser writes every part's picture in one reply, so its output limit is
- * raised to fit them (when 「最大输出」 is set lower); up to 4, the default limit has room.
+ * 多张图: the parser writes every picture of the floor in one reply, so its output limit is raised to fit them (when
+ * 「最大输出」 is set lower). A picture written as fields takes about 500 tokens, one laid out with boxes (a caption
+ * for the picture and one for each person) about 750; the timeline analysis and some room on top.
+ * @param {number} scenes pictures per floor at most (0: 多张图 is off)
+ * @param {{ layout?: boolean, often?: boolean }} [how] layout: bbox 版面; often: 画多少 is 多 or 最多, so a floor
+ *   usually gets several pictures — with 少 most floors stay at one or two, and up to 4 the limit is left as set
  */
-function scenesMinTokens(scenes) {
-    return scenes > 4 ? Math.min(8192, 512 * (scenes + 2)) : 0;
+export function scenesMinTokens(scenes, { layout = false, often = false } = {}) {
+    if (scenes < 2 || (scenes <= 4 && !often)) return 0;
+    return Math.min(8192, (layout ? 768 : 512) * scenes + 1024);
+}
+
+/**
+ * The last words of a request with 多张图 set to 多 or 最多: the earlier pictures are asked for once more (the rules
+ * are far up in the System prompt, and a model that only reads the format writes an empty list).
+ */
+function scenesReminder(scenes, density) {
+    return density === 'full'
+        ? `【输出要求】这一楼尽量画满 ${scenes} 张：主字段写结束时那一张，earlier_scenes 里按时间顺序再写 ${scenes - 1} 张；正文实在分不出这么多不同的画面时才少写。`
+        : `【输出要求】这一楼要多画：主字段写结束时那一张，前面每个值得画的瞬间各写一张，按时间顺序放进 earlier_scenes（最多 ${scenes - 1} 个）；只有整楼从头到尾只有一个画面时，earlier_scenes 才写 []。`;
 }
 
 /** The last words of a comic request: the pages in MOSS-Image's layout format, never a written-out prompt. */
@@ -639,14 +654,15 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
         : promptStyle() === MODEL_KREA2 && settings.parser.kreaRules ? { text: kreaRulesBlock(mode), note: '提示词写法：Krea 2 官方模板（最后加上 Absolutely no text…）' }
             : null;
     // A comic page (every panel, person and speech bubble described) is a long answer; so are many pictures.
-    const minTokens = comic ? comicMinTokens(comic.pages) : scenesMinTokens(scenes);
+    const density = sceneDensity();
+    const minTokens = comic ? comicMinTokens(comic.pages) : scenesMinTokens(scenes, { layout: !!layout, often: density !== 'change' });
     const raised = minTokens > (Number(settings.parser.maxTokens) || 2048);
     // Anima in natural-language mode: the presets were written for tags, so this rule overrides them.
     const natural = promptStyle() === 'anima-natural';
     return {
         // 最前面的内容 opens the request, before the preset's System prompt.
         system: [fillTemplate(String(settings.parser.prelude ?? '').trim(), vars), fillTemplate(systemTemplate, vars), natural ? NATURAL_STYLE_RULE : '', chinese ? CHINESE_PROMPT_RULE : '', triggerRule, writing?.text, tool ? TOOL_RULE : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
-        user: [fillTemplate(userTemplate, vars), focus ? focusBlock(focus) : '', comic ? comicReminder(comic.pages) : '', tool ? TOOL_REMINDER : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
+        user: [fillTemplate(userTemplate, vars), focus ? focusBlock(focus) : '', comic ? comicReminder(comic.pages) : '', scenes > 1 && density !== 'change' ? scenesReminder(scenes, density) : '', tool ? TOOL_REMINDER : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
         preset,
         mode,
         absent: !!absent,
@@ -667,7 +683,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
             negative ? '解析模型补充反向提示词' : settings.parserNegative ? 'CFG 是 1（采样时不使用反向提示词）：这次没有让解析模型写反向提示词' : '',
             aspect ? '解析模型选择宽高比' : '',
             layout ? `bbox 版面：${when === 'always' ? '有人的图' : '多人同框的图'}用 MOSS-Image 的 JSON 版面写，每个人一个框` : '',
-            scenes ? `多张图：正文换了时间或地点时最多画 ${scenes} 张` : '',
+            scenes ? `多张图：${DENSITY_LABELS[density]}，最多 ${scenes} 张` : '',
             comic?.pages > 1 ? `漫画：按内容画 1–${comic.pages} 页（「多张图」的设置对漫画不起作用）` : '',
             raised ? `${comic ? '漫画' : `多张图（最多 ${scenes} 张）`}的输出比较长：这次的最大输出用 ${minTokens}（设置里是 ${Number(settings.parser.maxTokens) || 2048}）` : '',
             place ? '图片插在正文中间：由解析模型选位置' : '',
@@ -1448,8 +1464,16 @@ export async function buildReplyInstruction() {
     // The shot: by what the moment is about, not the same one every time.
     const shots = `- 构图不要死板：${comic ? '每一格' : '每个块'}按它画的那一刻的重点来选景别、机位和主体在画面里的位置，不要每${comic ? '格' : '张图'}都是正面、居中、半身、平视${!comic && limit > 1 ? '；这一楼写几个块时，几张图的镜头要拉开' : ''}（具体写法见下面要求里的「${comic ? '漫画分镜' : '构图'}」）`;
     const faces = `- 表情要写活${others ? '，而且不要安错人' : ''}：这一段里每个人此刻是什么情绪、冲着谁，你最清楚——把它写成脸上看得见的样子（眉毛、眼睛、视线、嘴、脸颊），不要用 smiling、calm 这种一个词带过${others ? `；${others}，谁的表情就是谁的，不要把一个人的表情写到另一个人身上` : ''}。每个块按它画的那一刻写，前后两个块情绪变了，表情就要跟着变（具体写法见下面要求里的「${comic ? '漫画分镜' : '表情'}」）`;
+    // How many blocks a floor gets (多张图's 画多少; a comic's pages go by its own rule).
+    const density = comic ? 'change' : sceneDensity();
+    const different = '每张图都要和前后两张看得出不同，只有对话或心理活动、画面没有变化的地方不单独写块';
+    const many = density === 'full'
+        ? `这一楼尽量写满 ${limit} 个块：把正文按内容分成 ${limit} 段，每一段写完的地方写一个块，画这一段最有画面感的瞬间；正文太短、实在分不出 ${limit} 个不同的画面时可以少写，但只要正文不止一个画面，就不要只写一个。${different}`
+        : density === 'moments'
+            ? `一楼最多 ${limit} 个块，多画，不要省：每个值得画的瞬间写完的地方各写一个块（${PICTURE_MOMENTS}）。正文有四五段以上、发生了不止一件事时，通常要写 ${Math.min(3, limit)} 个${limit > 3 ? '或更多' : ''}；只有整楼很短、从头到尾只有一个画面时才只写一个。${different}`
+            : `一楼最多 ${limit} 个块。正文里时间、地点或画面明显变化时，在每一段写完的地方各写一个块；整楼都是同一个时间、同一个地方就只写一个，放在正文最后`;
     const count = limit > 1
-        ? `- 一楼最多 ${limit} 个块。正文里时间、地点或画面明显变化时，在每一段写完的地方各写一个块；整楼都是同一个时间、同一个地方就只写一个，放在正文最后。最后一个块画的是这一楼结束时的样子\n- 每个块再加一个 label 字段：几个字说明这${comic ? '一页' : '张图'}画的是哪一段（例如 "清晨·门口"）`
+        ? `- ${many}。${density === 'change' ? '最后一个块画的是这一楼结束时的样子' : '最后一个块放在正文最后，画的是这一楼结束时的样子'}\n- 每个块再加一个 label 字段：几个字说明这${comic ? '一页' : '张图'}画的是哪一段（例如 "清晨·门口"）`
         : `- 只写一个块，放在正文最后，画这一楼结束时的样子`;
     return `【配图：提示词和正文一起写】
 这一楼的配图由你在写正文时一起写好：每${what}写一个隐藏的「配图提示词」块，紧跟在它画的那段正文后面——${comic ? '这页漫画' : '图'}会显示在块的位置，块本身读者看不到。格式：
