@@ -1,4 +1,4 @@
-import { EXTRA_KEY, modeDefaults } from './constants.js';
+import { EXTRA_KEY, STATE_FIELDS, modeDefaults } from './constants.js';
 import { addCfgStages, addExtraLoras, addUpscale, deferUpscale, getWorkflowTemplate, prepareWorkflow, runWorkflow, saveImage, upscaleWorkflow } from './comfy.js';
 import { comparable, findQuote } from './anchors.js';
 import { comicPages, comicPanelCount, fitLayout, isComicPreset, isLayoutPicture } from './comic.js';
@@ -7,7 +7,7 @@ import { buildParserPrompt, floorParagraphs, lastInstructionSent, parserLabel, r
 import { ReplyScanner } from './partial.js';
 import { findPromptBlocks, promptsInReply, replyStream, replyTrace } from './inReply.js';
 import { replyProblem } from './replyCheck.js';
-import { activeParserPreset, allowsOthers, findParserPreset, layoutWhen, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
+import { activeParserPreset, allowsOthers, findParserPreset, layoutFields, layoutWhen, parseFixedFields, presetResolution, sceneLimit } from './parserPresets.js';
 import { buildImagePrompt, buildNegativePrompt, finishPrompt } from './prompt.js';
 import { modeForRating, readRating } from './rating.js';
 import { baseSize, parserPicksAspect } from './resolution.js';
@@ -178,9 +178,11 @@ function scenePrompt(scene, who, mainSubject, mainParsed, parserPrompt) {
     // shows the same person. 提示词和正文一起出: each block is a whole picture already (what it left out was taken
     // from the block before it), drawn the same whether it turns out to be the end of the floor or not.
     const filled = Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
-    // (Never the end's layout: a part laid out has its own, see comic.js.)
-    const base = !parserPrompt.inReply && sameSubject(who, mainSubject) ? { ...mainParsed, prompt: '', negative: '', others: '', page: null } : {};
-    return promptFromParse(subjectPreset(who), { ...base, ...filled }, parserPrompt, [], { nobody: !!who.nobody });
+    // (Never the end's layout: a part laid out has its own, see comic.js. Nor the end's timeline analysis, which is
+    // of the end's moment: 版面 + 其他字段 puts a part's own in its prompt, see buildLayoutPrompt.)
+    const ownMoment = Object.fromEntries(STATE_FIELDS.map(field => [field, '']));
+    const base = !parserPrompt.inReply && sameSubject(who, mainSubject) ? { ...mainParsed, prompt: '', negative: '', others: '', page: null, ...ownMoment } : {};
+    return promptFromParse(subjectPreset(who), { ...base, ...filled, absent }, parserPrompt, [], { nobody: !!who.nobody });
 }
 
 /**
@@ -213,7 +215,7 @@ function promptFromParse(characterPreset, parsed, parserPrompt, notes, { nobody 
     const canvas = comic || picture ? plannedSize(parserPrompt.preset, final.aspect, !!parserPrompt.inReply) : null;
     if (picture) {
         const count = label => final.page.items.filter(item => item.label === label).length;
-        notes.push(`bbox 版面：${count('character')} 个人物${count('object') ? `、${count('object')} 个物件` : ''}各有一个框，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面${parserPrompt.mode === 'ai' ? '' : '；主角那一项最前面是角色预设的固定外貌'}${forced.length ? '；固定内容也在版面里' : ''}`);
+        notes.push(`bbox 版面：${count('character')} 个人物${count('object') ? `、${count('object')} 个物件` : ''}各有一个框，坐标按 ${canvas.width}×${canvas.height} 换算成 MOSS-Image 的 JSON 版面${parserPrompt.mode === 'ai' ? '' : '；主角那一项最前面是角色预设的固定外貌'}${layoutFields() ? '；穿着、场景和时间线分析也写进了版面（版面 + 其他字段）' : ''}${forced.length ? '；固定内容也在版面里' : ''}`);
     } else if (canvas) {
         const panels = comicPanelCount(final.page);
         const texts = final.page.items.filter(item => item.label === 'text').length;

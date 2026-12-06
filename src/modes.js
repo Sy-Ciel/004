@@ -49,9 +49,20 @@ export function promptStyle() {
     return mode === MODEL_ANIMA && getSettings().naturalLanguage ? 'anima-natural' : mode;
 }
 
-/** MOSS-Image with 中文提示词: the picture is written in Chinese (character tags and trigger words as they are). */
+/**
+ * MOSS-Image's 提示词语言 (the setting chinesePrompt): 'zh' — 中文, the picture is written in Chinese (character tags
+ * and trigger words as they are); 'mixed' — 中英混写, in Chinese and English as the writer likes; 'en' — English, the
+ * default, and always in the other modes.
+ */
+export function promptLanguage() {
+    if (currentMode() !== MODEL_MOSS) return 'en';
+    const value = getSettings().chinesePrompt;
+    return value === 'mixed' ? 'mixed' : value ? 'zh' : 'en';
+}
+
+/** MOSS-Image with 中文提示词: the picture is written in Chinese (the extension's own lines are Chinese too). */
 export function chinesePrompt() {
-    return currentMode() === MODEL_MOSS && !!getSettings().chinesePrompt;
+    return promptLanguage() === 'zh';
 }
 
 /** The mode a floor was last drawn in (floors from before the Anima mode were drawn with Krea 2). */

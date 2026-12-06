@@ -304,15 +304,21 @@ JSON 里先写三个分析字段，再根据它们写画面字段。这三个字
 - 构图要和正文一致：正文写她坐在窗边，就不能为了好看改成站在街上；【固定内容】里的 camera 原样使用
 - 用版面写的图：景别、机位和构图写进 summary.caption，bbox 照着它排——近景的人框大、可以顶到画面边缘，远景的人框小；靠前的人框比靠后的人大、位置低一些，可以互相重叠；主体放在三分线上，就把 ta 的框整体偏向一侧，不要把每个框都摆在正中间、几个人平分画面
 
-版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。
+版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。版面不是简写：不用版面时写进各个字段的东西（动作、表情、场景、镜头、光线、其他人）一样都不能少，全部写进 layout，而且要写得具体、丰富——画出来单调，多半是 caption 写得太短、背景和光线没写。
 - 什么时候用：画面里有人的图都用版面写。只画场景、一个人都没有的图照常写 scene、camera、lighting，不写 layout
-- 用版面写的图：action、expression、demeanor、camera、lighting、others 都写 ""，这些内容全部写进 layout；outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯
-- layout.summary.caption：整张图的英文描述，最多 70 个词：画面里有几个人、在做什么，地点、时间、光线，以及景别、机位和构图（照上面「构图」那一条：主体在哪一侧、前景有什么、有没有纵深）。不要写画风词，不要写人名
+- 用版面写的图：action、expression、demeanor、camera、lighting、others 都写 ""，这些内容全部写进 layout；outfit 和 scene 照常写，而且写全：outfit 写主角此刻身上的每一件衣服、配饰和鞋（颜色、材质、款式），scene 写地点和环境里看得见的东西。程序会把 outfit、now_doing、now_wearing 加在主角那一项的 caption 后面，把 scene 加在 summary.caption 后面，一起放进提示词（分析字段平时不进提示词，用版面写的图是例外；pending 不放），也用来和前后几张图保持连贯
+- layout.summary.caption：整张图的英文描述，写 100–150 个词，按这个顺序写：
+  1. 镜头：景别、机位和构图（照上面「构图」那一条：主体在哪一侧、前景有什么、有没有纵深）
+  2. 一句话交代画面里有几个人、谁在哪、在做什么、彼此是什么关系（每个人的细节写在 ta 自己那一项，这里不展开）
+  3. 地点和背景，写出至少四五样看得见的具体东西：家具和器物、墙面地面的材质、窗外的景色、天气和季节、背景里正在发生的小事（路过的行人、飘落的叶子、冒着热气的锅）；前景、中景、远景各有东西
+  4. 光线和氛围：光从哪里来（窗、灯、烛火、霓虹、夕阳）、什么颜色、落在人身上哪里（脸颊、发丝的轮廓光）、影子往哪边；整体的色调、冷暖对比和气氛
+  不要写画风词（照片、动漫、油画这类由程序加在提示词开头），不要写人名
 - layout.items：画面里看得见的每个人一项，"label": "character"，主角排在第一个，并加上 "main": true。每一项有 caption 和 bbox：
-  - caption：英文，最多 60 个词。主角那一项只写此刻的穿着、动作姿势和表情——外貌不用写，程序会把固定外貌加在这一项最前面；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - caption：英文，写 50–90 个词。主角那一项只写此刻的穿着、动作姿势和表情——外貌不用写，程序会把固定外貌加在这一项最前面；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - 写具体：衣服的颜色、材质、配饰和穿着状态（袖子挽起、领口松开、被雨打湿）；全身的姿势和重心、两只手在做什么；表情写到眉眼和嘴；视线看向哪里；光落在 ta 身上的样子
   - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
   - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边，特写可以顶满画面）；几个人的框按正文里的站位排——谁在左、谁在右，靠前的人框大一些、低一些，靠后的人框小一些；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
-  - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
+  - 景物也可以有自己的框："label": "object"，最多 3 项，caption 写 15–40 个词，加上 bbox：两人之间的桌子、骑着的马这类占地方的大件东西，前景里虚化的门框、栏杆、桌上的杯子，背景里显眼的东西（窗、壁炉、摊位、招牌）。手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
 - 这张图的画布是 832×1248（竖版）。程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
 - 每个人都要有 bbox。位置拿不准时按正文的站位和上面「构图」那一条排，不要因为拿不准就不写 layout
 
@@ -327,9 +333,10 @@ JSON 里先写三个分析字段，再根据它们写画面字段。这三个字
 {"skip": false, "target": "目标角色名", "absent": false, "looks": "", "now_doing": "", "now_wearing": "", "pending": "", "outfit": "", "action": "", "expression": "", "demeanor": "", "scene": "", "camera": "", "lighting": "", "others": "", "negative": ""}
 
 用版面写的图，在上面的 JSON 里再加一个 layout 字段。下面是两个人同框的示例，内容是虚构的：只照它的格式写，人数、内容、位置都按这张图的剧情来，不要照抄：
-"layout": {"summary": {"caption":"Low-angle medium shot from inside a small café on a rainy afternoon: a girl close to the camera on the right third holds the glass door open, a young man steps in from the rain a few paces behind her on the left, the door frame blurred in the foreground, warm indoor light against the grey wet street."}, "items": [
-{"label":"character","main":true,"caption":"Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt, turned three-quarters toward the door and holding it open with one hand, a bright welcoming smile, eyes on the young man.","bbox":[8,48,100,100]},
-{"label":"character","caption":"A tall young man with short brown hair in a soaked dark grey jacket, mid-step over the threshold while closing a black umbrella, a relieved half-smile, looking at the girl.","bbox":[20,8,90,44]}
+"layout": {"summary": {"caption":"Low-angle medium shot from inside a small café on a rainy afternoon, the camera at table height near the counter. A girl close to the camera on the right third holds the glass door open for a young man stepping in from the rain a few paces behind her on the left. In the blurred lower-left foreground, the edge of a wooden counter with a steaming cup. Around them, a chalkboard menu, warm Edison bulbs hanging on long cords, potted ferns on the windowsill and rain streaking down the glass; outside, the grey street glistens with puddles as a red umbrella passes. Warm amber bulb light falls on their faces and shoulders, cool blue daylight from the doorway rims their hair, faint steam rises from the cup: a cozy, quiet warm-cool contrast."}, "items": [
+{"label":"character","main":true,"caption":"Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt under a canvas apron, sleeves rolled to the elbow; turned three-quarters toward the door, one hand pushing the brass handle, the other hugging a folded towel to her chest, weight on her back foot; a bright welcoming smile with crinkled eyes and pink cheeks, looking at the young man; warm bulb light along her cheek.","bbox":[8,48,100,100]},
+{"label":"character","caption":"A tall young man with short damp brown hair, in a soaked dark grey jacket over a white T-shirt and rain-darkened jeans, mid-step over the threshold while shaking out and closing a black umbrella, droplets flying off it; shoulders still hunched from the cold, a relieved half-smile with raised brows, looking at the girl; cool daylight from behind outlining his wet shoulders.","bbox":[20,8,90,44]},
+{"label":"object","caption":"The out-of-focus edge of a wooden café counter with a steaming white cup on it, in the lower-left foreground.","bbox":[84,0,100,30]}
 ]}
 ```
 

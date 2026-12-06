@@ -59,6 +59,18 @@ export const CHINESE_PROMPT_RULE = `中文提示词（优先于上面和下面�
 - 示例里的英文只是格式示意，内容换成中文；negative（要求写的时候）照旧用英文`;
 
 /**
+ * Appended to the system prompt with MOSS-Image's 中英混写: Chinese and English, mixed as the writer likes. The presets
+ * ask for English, so this lifts that for this request; character tags, trigger words and the JSON layout's fixed
+ * values stay as they are.
+ */
+export const MIXED_PROMPT_RULE = `中英混写（优先于上面和下面所有「用英文写」「翻译成英文」的要求）：这次画面描述中文、英文都可以用，自由混搭——
+- 画面字段（outfit、action、expression、demeanor、scene、camera、lighting、others、looks）、「AI 写完整提示词」时的 prompt、layout（漫画的版面、普通图的 bbox 版面）里的 summary.caption 和每一项的 caption：每一处都挑写得更准、更传神的那种语言，同一个字段、同一句话里也可以中英夹杂，例如 "high-angle medium close-up, she sits on the edge of the bed，低头盯着手机屏幕，眉头微微皱起，嘴唇抿紧, a thin beam of morning sunlight across the sheets"
+- 中文擅长的：神态和表情的分寸、动作的细节、情绪和氛围、中式和东方的事物（汉服的形制、青石板路、红灯笼）、英文说不准的说法；英文擅长的：景别、机位和构图，光线，材质和颜色，服装部件和发型的通用叫法
+- 不用刻意各占一半，哪种写得准就用哪种；写的都要是看得见的具体内容
+- 原样保留、不要翻译：角色标签（Danbooru 风格的角色名、作品名，例如 salt_(maimai)）、LoRA 触发词、<|…|> 形式的标签
+- JSON 的结构和固定值不变：键名、label（object / character / text）、summary.meta、canvas、bbox 照旧；文字框的 text 照旧是正文里的原话；negative（要求写的时候）照旧用英文`;
+
+/**
  * The story presets' lengths for the sentence models (Krea 2, MOSS-Image): upper bounds, so the prompt stays short
  * and the action and outfit carry the weight — but for the face, which gets room to be told as it looks
  * (see expressionRules).
@@ -228,15 +240,24 @@ function layoutRules(layout, mode, allowOthers) {
     const main = mode === 'ai'
         ? '主角那一项先照【角色设定】把外貌完整写上，再写此刻的穿着、动作姿势和表情'
         : '主角那一项只写此刻的穿着、动作姿势和表情——外貌不用写，程序会把固定外貌加在这一项最前面';
-    return `版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。
+    const fields = layout.fields
+        ? 'outfit 和 scene 照常写，而且写全：outfit 写主角此刻身上的每一件衣服、配饰和鞋（颜色、材质、款式），scene 写地点和环境里看得见的东西。程序会把 outfit、now_doing、now_wearing 加在主角那一项的 caption 后面，把 scene 加在 summary.caption 后面，一起放进提示词（分析字段平时不进提示词，用版面写的图是例外；pending 不放），也用来和前后几张图保持连贯'
+        : 'outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯';
+    return `版面（bbox）：MOSS-Image 能按 JSON 版面出图——给画面里的每个人划一个框（bbox），各写各的描述，位置不会乱，长相、衣服和表情也不会串到别人身上。版面不是简写：不用版面时写进各个字段的东西（动作、表情、场景、镜头、光线、其他人）一样都不能少，全部写进 layout，而且要写得具体、丰富——画出来单调，多半是 caption 写得太短、背景和光线没写。
 - 什么时候用：${when}
-- 用版面写的图：action、expression、demeanor、camera、lighting、others${mode === 'ai' ? '、prompt' : ''} 都写 ""，这些内容全部写进 layout；outfit（主角此刻的穿着）和 scene 照常写，用来和前后几张图保持连贯
-- layout.summary.caption：整张图的英文描述，最多 70 个词：画面里有几个人、在做什么，地点、时间、光线，以及景别、机位和构图（照上面「构图」那一条：主体在哪一侧、前景有什么、有没有纵深）。不要写画风词，不要写人名
+- 用版面写的图：action、expression、demeanor、camera、lighting、others${mode === 'ai' ? '、prompt' : ''} 都写 ""，这些内容全部写进 layout；${fields}
+- layout.summary.caption：整张图的英文描述，写 100–150 个词，按这个顺序写：
+  1. 镜头：景别、机位和构图（照上面「构图」那一条：主体在哪一侧、前景有什么、有没有纵深）
+  2. 一句话交代画面里有几个人、谁在哪、在做什么、彼此是什么关系（每个人的细节写在 ta 自己那一项，这里不展开）
+  3. 地点和背景，写出至少四五样看得见的具体东西：家具和器物、墙面地面的材质、窗外的景色、天气和季节、背景里正在发生的小事（路过的行人、飘落的叶子、冒着热气的锅）；前景、中景、远景各有东西
+  4. 光线和氛围：光从哪里来（窗、灯、烛火、霓虹、夕阳）、什么颜色、落在人身上哪里（脸颊、发丝的轮廓光）、影子往哪边；整体的色调、冷暖对比和气氛
+  不要写画风词（照片、动漫、油画这类由程序加在提示词开头），不要写人名
 - layout.items：画面里看得见的每个人一项，"label": "character"，主角排在第一个，并加上 "main": true。每一项有 caption 和 bbox：
-  - caption：英文，最多 60 个词。${main}；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - caption：英文，写 50–90 个词${mode === 'ai' ? '（主角那一项要写全外貌，可以到 130 个词）' : ''}。${main}；其他人写外貌（性别、年龄感、发型发色、体型）、穿着、动作姿势和表情，【可能同框的其他角色】里给了外貌的照着写，没有预设的 NPC 按上面「其他人物」的要求写
+  - 写具体：衣服的颜色、材质、配饰和穿着状态（袖子挽起、领口松开、被雨打湿）；全身的姿势和重心、两只手在做什么；表情写到眉眼和嘴；视线看向哪里；光落在 ta 身上的样子
   - 每一项只写这一个人自己的事：ta 的表情、动作写在 ta 自己这一项里（写法照「表情」那一条，不用再加主语），不能写到别人那一项；提到别人时用 the girl、the tall man 这类称呼，不写人名
   - bbox：这个人在画面里占的范围，写 [上, 左, 下, 右]，是画面高度和宽度的百分比（0–100，左上角是 0, 0，右下角是 100, 100）。框住 ta 看得见的整个身体，大小要和 summary 里的景别一致（全身就从头到脚，半身、近景就框到画面下边，特写可以顶满画面）；几个人的框按正文里的站位排——谁在左、谁在右，靠前的人框大一些、低一些，靠后的人框小一些；紧挨着、搂抱、牵手的人，框可以重叠一部分，但不要整个叠在一起，也不要把两个人写进同一项
-  - 两人之间的桌子、骑着的马这类占地方的大件东西，可以各加一项 "label": "object"（caption + bbox），最多 2 项；手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
+  - 景物也可以有自己的框："label": "object"，最多 3 项，caption 写 15–40 个词，加上 bbox：两人之间的桌子、骑着的马这类占地方的大件东西，前景里虚化的门框、栏杆、桌上的杯子，背景里显眼的东西（窗、壁炉、摊位、招牌）。手里拿的小东西写在拿着它的人的 caption 里。正文没有要求画面里出现文字时，不要写 "label": "text" 的项
 ${layout.fixed ? `- 【固定内容】照样要用：里面的 outfit、action、expression、demeanor 原样写进主角那一项的 caption，scene、camera、lighting 原样写进 summary.caption，不要改
 ` : ''}- ${canvas ? `${canvas}。` : ''}程序会把百分比换算成 MOSS-Image 的像素坐标（abs_centralized、yxyx）：bbox_coord_space、bbox_format、meta、canvas 都不用写
 - ${layout.when === 'always'
@@ -244,15 +265,19 @@ ${layout.fixed ? `- 【固定内容】照样要用：里面的 outfit、action�
         : '每个人都要有 bbox。位置拿不准时按正文的站位和上面「构图」那一条排，不要因为拿不准就改回字段'}`;
 }
 
-/** The example of a picture laid out with boxes (made up, like the café it is set in): two people. */
+/**
+ * The example of a picture laid out with boxes (made up, like the café it is set in): two people and a thing in the
+ * foreground. Written out at full length: a writer copies the length of an example as much as its format.
+ */
 function layoutExample(mode) {
-    const girl = mode === 'ai' ? `${EXAMPLE_GIRL[0].toUpperCase()}${EXAMPLE_GIRL.slice(1)}, ` : 'Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt, ';
+    const girl = mode === 'ai' ? `${EXAMPLE_GIRL[0].toUpperCase()}${EXAMPLE_GIRL.slice(1)}` : 'Wearing a white short-sleeved blouse with a navy ribbon and a grey pleated skirt';
     return {
-        summary: { caption: 'Low-angle medium shot from inside a small café on a rainy afternoon: a girl close to the camera on the right third holds the glass door open, a young man steps in from the rain a few paces behind her on the left, the door frame blurred in the foreground, warm indoor light against the grey wet street.' },
+        summary: { caption: 'Low-angle medium shot from inside a small café on a rainy afternoon, the camera at table height near the counter. A girl close to the camera on the right third holds the glass door open for a young man stepping in from the rain a few paces behind her on the left. In the blurred lower-left foreground, the edge of a wooden counter with a steaming cup. Around them, a chalkboard menu, warm Edison bulbs hanging on long cords, potted ferns on the windowsill and rain streaking down the glass; outside, the grey street glistens with puddles as a red umbrella passes. Warm amber bulb light falls on their faces and shoulders, cool blue daylight from the doorway rims their hair, faint steam rises from the cup: a cozy, quiet warm-cool contrast.' },
         // (Composed, not two people lined up: what the example shows is what gets written.)
         items: [
-            { label: 'character', main: true, caption: `${girl}turned three-quarters toward the door and holding it open with one hand, a bright welcoming smile, eyes on the young man.`, bbox: [8, 48, 100, 100] },
-            { label: 'character', caption: 'A tall young man with short brown hair in a soaked dark grey jacket, mid-step over the threshold while closing a black umbrella, a relieved half-smile, looking at the girl.', bbox: [20, 8, 90, 44] },
+            { label: 'character', main: true, caption: `${girl} under a canvas apron, sleeves rolled to the elbow; turned three-quarters toward the door, one hand pushing the brass handle, the other hugging a folded towel to her chest, weight on her back foot; a bright welcoming smile with crinkled eyes and pink cheeks, looking at the young man; warm bulb light along her cheek.`, bbox: [8, 48, 100, 100] },
+            { label: 'character', caption: 'A tall young man with short damp brown hair, in a soaked dark grey jacket over a white T-shirt and rain-darkened jeans, mid-step over the threshold while shaking out and closing a black umbrella, droplets flying off it; shoulders still hunched from the cold, a relieved half-smile with raised brows, looking at the girl; cool daylight from behind outlining his wet shoulders.', bbox: [20, 8, 90, 44] },
+            { label: 'object', caption: 'The out-of-focus edge of a wooden café counter with a steaming white cup on it, in the lower-left foreground.', bbox: [84, 0, 100, 30] },
         ],
     };
 }

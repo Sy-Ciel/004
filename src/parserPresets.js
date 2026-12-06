@@ -45,6 +45,14 @@ export function layoutWhen(preset = activeParserPreset()) {
     return when === 'others' && !allowsOthers(preset) ? '' : when;
 }
 
+/**
+ * bbox 版面 + 其他字段 (the setting parser.mossLayoutFields): a laid-out picture's prompt holds what its block says
+ * beside the layout — the outfit, the place and the timeline analysis — not only the layout (see buildLayoutPrompt).
+ */
+export function layoutFields() {
+    return getSettings().parser.mossLayoutFields !== 'layout';
+}
+
 /** Just the extra fields' rules (negative, aspect, earlier scenes, place, absent target), for custom system prompts that keep their own format. */
 export function extraFieldRules(negative, aspect, scenes = 0, place = false, absent = null) {
     return extraOnlyRules(promptStyle(), negative, aspect, scenes, place, absent, sceneDensity());

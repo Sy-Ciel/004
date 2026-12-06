@@ -1,7 +1,7 @@
 import { comicLayout, isComicPreset, isLayoutPicture, layoutText, readLayoutPrompt } from './comic.js';
 import { ANIMA_NATURAL_TEMPLATE, ANIMA_NOBODY_LINE, BORDER_NEGATIVE, ANIMA_OTHERS_LINE, ANIMA_PROMPT_TEMPLATE, ANIMA_PROMPT_TEMPLATE_V1, ANIMA_SOLO_LINE, CHINESE_PROMPT_TEMPLATE, DEFAULT_PROMPT_TEMPLATE, KREA2_NO_TEXT, MODEL_KREA2, MODEL_MOSS, NOBODY_LINE, NOBODY_LINE_ZH, OTHERS_LINE, OTHERS_LINE_ZH, PARSED_FIELDS, SOLO_LINE, SOLO_LINE_ZH } from './constants.js';
 import { chinesePrompt, promptStyle } from './modes.js';
-import { allowsOthers, parseFixedFields } from './parserPresets.js';
+import { allowsOthers, layoutFields, parseFixedFields } from './parserPresets.js';
 import { fillTemplate, getSettings, resolveMacros } from './utils.js';
 
 /** Tidies one line of a sentence prompt: empty fields leave no stray punctuation (English or Chinese). */
@@ -362,44 +362,74 @@ function buildComicPrompt(preset, page, { parserPreset, canvas }) {
     return finishPrompt(layoutText(comicLayout(page, { width: canvas.width, height: canvas.height, caption })));
 }
 
+/** A laid-out picture's fields that go with the picture's description, and those that go in the main character's item. */
+const SUMMARY_FIELDS = ['scene', 'camera', 'lighting'];
+const MAIN_FIELDS = ['outfit', 'action', 'expression', 'demeanor', 'now_doing', 'now_wearing'];
 /**
- * 固定内容 in a laid-out picture: the preset's fixed fields that its words do not hold yet (the parser is told to
- * write them in; case and spacing aside) are added after them, each as the assembly template would say it.
+ * 版面 + 其他字段: the block's own fields that go in. Not its camera and light, which a laid-out picture has in its
+ * description (提示词和正文一起出 would fill them from the block before it, see readReplyPictures).
  */
-function withFixedFields(text, fixed, fields, chinese) {
-    const say = {
-        outfit: value => (chinese ? `穿着${value}` : `Wearing ${value}`),
-        expression: value => (chinese ? `表情：${value}` : `Facial expression: ${value}`),
-        scene: value => (chinese ? `场景：${value}` : `Setting: ${value}`),
-    };
+const BLOCK_FIELDS = ['scene', 'outfit', 'action', 'expression', 'demeanor', 'now_doing', 'now_wearing'];
+
+const STARTS_CHINESE = /^[\u3400-\u9fff\uf900-\ufaff]/;
+
+/** How a field added to a laid-out picture is said: as the assembly template says it, in Chinese for Chinese words. */
+const FIELD_WORDS = {
+    outfit: (value, chinese) => (chinese ? `穿着${value}` : `Wearing ${value}`),
+    expression: (value, chinese) => (chinese ? `表情：${value}` : `Facial expression: ${value}`),
+    scene: (value, chinese) => (chinese ? `场景：${value}` : `Setting: ${value}`),
+    // The timeline analysis (written in Chinese): what the character is doing and wearing at that moment.
+    now_doing: (value, chinese) => (chinese ? `此刻：${value}` : value),
+    now_wearing: (value, chinese) => (chinese ? `身上穿着：${value}` : `Wearing ${value}`),
+};
+
+/**
+ * A laid-out picture's words with the fields they do not hold yet (case and spacing aside) added after them, each
+ * as FIELD_WORDS says it (in Chinese with 中文提示词, or when the field is written in Chinese).
+ */
+function withFields(text, values, fields, chinese) {
     const plain = value => String(value).toLowerCase().replace(/\s+/g, ' ').trim();
     const said = plain(text);
-    const missing = fields.filter(field => fixed[field] && !said.includes(plain(fixed[field]))).map(field => (say[field] ?? (value => value))(fixed[field]));
+    const missing = fields
+        .filter(field => values[field] && !said.includes(plain(values[field])))
+        .map(field => (FIELD_WORDS[field] ?? (value => value))(values[field], chinese || STARTS_CHINESE.test(values[field])));
     return joinParts([text, ...missing].map(part => cleanLine(String(part || ''))).filter(Boolean), false);
+}
+
+/**
+ * 版面 + 其他字段: what a laid-out picture's block says beside its layout — its place, its main character's outfit
+ * (action, expression … when written) and the timeline analysis of that moment (not `pending`, which is not in the
+ * picture, nor when the picture shows someone else instead of the target).
+ */
+function blockFields(parsed) {
+    const fields = BLOCK_FIELDS.filter(field => !(parsed?.absent && field.startsWith('now_')));
+    return Object.fromEntries(fields.map(field => [field, String(parsed?.[field] ?? '').trim()]));
 }
 
 /**
  * bbox 版面: the picture the parser laid out, as MOSS-Image's JSON layout for the canvas it is drawn on. The summary
  * is built as a comic page's (trigger words, style prefixes, the picture's description, the suffix). 固定外貌 + AI
  * 补充: the main character's item starts with the character preset's looks, as they are written there — the parser
- * was told to leave them out. The parser preset's 固定内容 is in it whatever the parser wrote: what is about the
- * main character in their item, the place, camera and light in the summary.
+ * was told to leave them out. 版面 + 其他字段 (the default): the rest of the picture's block goes in too, as if the
+ * block were pasted in — the place after the picture's description, the outfit and the timeline analysis after
+ * the main character's own words. The parser preset's 固定内容 is in it whatever the parser wrote.
  */
-function buildLayoutPrompt(preset, page, { parserPreset, canvas, mode }) {
+function buildLayoutPrompt(preset, page, { parserPreset, canvas, mode, parsed = null }) {
     const settings = getSettings();
     const chinese = chinesePrompt();
     const fixed = parseFixedFields(parserPreset?.fixedFields);
+    const values = layoutFields() ? { ...blockFields(parsed), ...fixed } : fixed;
     const words = [...textTriggerWords(), resolveMacros(preset?.trigger || '')].filter(Boolean).join(', ');
     const prefix = [settings.prefix, parserPreset?.prefix].map(text => resolveMacros(text || '')).filter(Boolean).join(' ');
     const parts = [
         [words, prefix].filter(Boolean).join(' '),
-        withFixedFields(page.caption, fixed, ['scene', 'camera', 'lighting'], chinese),
+        withFields(page.caption, values, SUMMARY_FIELDS, chinese),
         resolveMacros(settings.suffix || ''),
     ].map(text => cleanLine(String(text || ''))).filter(Boolean);
     const looks = mode === 'ai' ? '' : cleanLine(resolveMacros(preset?.appearance || ''));
     const captions = page.items.map(item => {
         if (!item.main) return null;
-        const own = withFixedFields(item.caption, fixed, ['outfit', 'action', 'expression', 'demeanor'], chinese);
+        const own = withFields(item.caption, values, MAIN_FIELDS, chinese);
         return joinParts([looks, own].filter(Boolean), false);
     });
     return finishPrompt(layoutText(comicLayout(page, { width: canvas.width, height: canvas.height, caption: joinParts(parts, false), captions })));
@@ -421,7 +451,7 @@ function buildLayoutPrompt(preset, page, { parserPreset, canvas, mode }) {
  */
 export function buildImagePrompt(preset, parsed, { parserPreset = null, mode = 'fixed', nobody = false, canvas = null } = {}) {
     if (isComicPreset(parserPreset) && parsed?.page && canvas) return buildComicPrompt(preset, parsed.page, { parserPreset, canvas });
-    if (isLayoutPicture(parsed?.page) && canvas) return buildLayoutPrompt(preset, parsed.page, { parserPreset, canvas, mode });
+    if (isLayoutPicture(parsed?.page) && canvas) return buildLayoutPrompt(preset, parsed.page, { parserPreset, canvas, mode, parsed });
     const settings = getSettings();
     // Anima writes tags, unless its "英文自然语言" switch is on: then sentences, like Krea 2.
     const style = promptStyle();

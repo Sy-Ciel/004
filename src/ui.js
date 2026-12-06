@@ -1362,15 +1362,16 @@ function applyModeChrome() {
     // 提示词写法 of Krea 2 (official template) and MOSS-Image (prompt skill), shown in the title when switched on.
     const kreaRules = !!parser.kreaRules;
     const mossSkill = parser.mossSkill !== false;
-    const chinese = !!getSettings().chinesePrompt;
+    // 提示词语言: false (英文), true (中文) or 'mixed' (中英混写).
+    const language = getSettings().chinesePrompt;
     // bbox 版面 (MOSS-Image): pictures laid out with a box for every person.
     const layout = ['others', 'always'].includes(parser.mossLayout);
     const writing = mode === MODEL_KREA2 && kreaRules ? ' · 官方模板写法'
-        : mode === MODEL_MOSS ? [mossSkill ? ' · MOSS skill' : '', layout ? ' · bbox 版面' : '', chinese ? ' · 中文' : ''].join('') : '';
+        : mode === MODEL_MOSS ? [mossSkill ? ' · MOSS skill' : '', layout ? ' · bbox 版面' : '', language === 'mixed' ? ' · 中英混写' : language ? ' · 中文' : ''].join('') : '';
     $('#ctp_mode_title').text(`(${modeLabel(mode)}${writing})`);
     markSwitch('#ctp_krea_rules', kreaRules);
     markSwitch('#ctp_moss_skill_switch', mossSkill);
-    markSwitch('#ctp_moss_chinese', chinese);
+    markSwitch('#ctp_moss_chinese', language === 'mixed' ? 'mixed' : !!language);
     $('#ctp_krea_rules_hint').text(kreaRules
         ? '官方模板写法：解析 AI 照 ComfyUI 官方 Krea 2 Turbo 模板里改写提示词的规则来写（原文附在发给它的要求后面）：只画正文写到的人和物，每个人和自己的外貌、动作写在一起，姿势和位置写具体，没有依据的细节不编；提示词最后加上官方那句 Absolutely no text…，让画面里不出现文字。画风仍由画风前缀和 LoRA 决定。「AI 写完整提示词」时效果最明显，「固定外貌 + AI 补充」时只影响各个字段的写法。每次解析多发约 800 token；开了它就不用再开「ComfyUI 端提示词扩写」。'
         : '扩展默认：解析 AI 按扩展自己的规则写英文描述。切到「官方模板写法」，解析 AI 还会照 ComfyUI 官方 Krea 2 Turbo 模板里改写提示词的那套规则来写，提示词最后加上官方那句 Absolutely no text…（画面里不出现文字）。');
@@ -1401,25 +1402,29 @@ function applyModeChrome() {
         : '解析模型用 Danbooru 风格的英文标签写服装、动作、表情等（Anima 训练时主要用的写法），提示词用逗号连接。');
 }
 
-/** Marks the chosen side of an on / off switch (options with data-on="true" / "false"). */
+/** Marks the chosen side of an on / off switch (options with data-on="true" / "false", or more sides). */
 function markSwitch(selector, on) {
     $(`${selector} .ctp-mode-option`).each(function () {
-        const active = (this.dataset.on === 'true') === on;
+        // (A switch of more than two sides gets a string: the side whose data-on it is.)
+        const active = this.dataset.on === String(on);
         this.classList.toggle('active', active);
         this.setAttribute('aria-checked', String(active));
     });
 }
 
-/** Calls onPick(true / false) when a side of an on / off switch is clicked or chosen with the keyboard. */
+/**
+ * Calls onPick(true / false) when a side of an on / off switch is clicked or chosen with the keyboard (and its
+ * data-on as it is, for a switch of more than two).
+ */
 function bindSwitch(selector, onPick) {
     const options = $(`${selector} .ctp-mode-option`);
     options.on('click', function () {
-        onPick(this.dataset.on === 'true');
+        onPick(this.dataset.on === 'true', this.dataset.on);
     });
     options.on('keydown', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        onPick(this.dataset.on === 'true');
+        onPick(this.dataset.on === 'true', this.dataset.on);
     });
 }
 
@@ -1433,13 +1438,15 @@ function setWriting(key, on, message) {
     toastr.success(message, 'ComfyUI 角色配图');
 }
 
-/** MOSS-Image 中文提示词: the picture written in Chinese, or in English. */
-function setChinesePrompt(on) {
-    if (!!getSettings().chinesePrompt === on) return;
-    getSettings().chinesePrompt = on;
+/** MOSS-Image 提示词语言: the picture written in English (false), in Chinese (true) or in both, mixed ('mixed'). */
+function setChinesePrompt(on, side) {
+    const value = side === 'mixed' ? 'mixed' : on;
+    const now = getSettings().chinesePrompt;
+    if ((now === 'mixed' ? 'mixed' : !!now) === value) return;
+    getSettings().chinesePrompt = value;
     saveSettings();
     applyModeChrome();
-    toastr.success(on ? 'MOSS-Image 提示词改用中文' : 'MOSS-Image 提示词改回英文', 'ComfyUI 角色配图');
+    toastr.success(value === 'mixed' ? 'MOSS-Image 提示词改为中英混写' : value ? 'MOSS-Image 提示词改用中文' : 'MOSS-Image 提示词改回英文', 'ComfyUI 角色配图');
 }
 
 /** Anima: write prompts as Danbooru tags or as English sentences. */

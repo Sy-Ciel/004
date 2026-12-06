@@ -497,7 +497,10 @@ export const DEFAULT_SETTINGS = {
     triggerWords: '',
     /** Anima only: prompts in English sentences instead of Danbooru tags (see modes.js promptStyle). */
     naturalLanguage: false,
-    /** MOSS-Image only, 中文提示词: the parser writes the picture in Chinese (see modes.js chinesePrompt). */
+    /**
+     * MOSS-Image only, 提示词语言: false — English; true — 中文, the parser writes the picture in Chinese; 'mixed' —
+     * 中英混写, in Chinese and English as it likes (see modes.js promptLanguage).
+     */
     chinesePrompt: false,
     /** Escape ( ) in prompts so ComfyUI reads them as text, not as weights, e.g. "artoria pendragon \(fate\)". */
     escapeParens: false,
@@ -587,6 +590,12 @@ export const DEFAULT_SETTINGS = {
          * layoutWhen. On from v1.83: ordinary pictures use it as comic pages always did.
          */
         mossLayout: 'always',
+        /**
+         * MOSS-Image, bbox 版面: what a laid-out picture's prompt holds — 'all' (the layout and what its block says beside
+         * it: the outfit, the place and the timeline analysis, as if the block were pasted in; from v1.86) | 'layout'
+         * (the official layout JSON only); see layoutFields.
+         */
+        mossLayoutFields: 'all',
         /** 最前面的内容: text that opens every parser request, before the parser preset's System prompt. */
         prelude: '',
         /** 用工具调用返回结果: the independent API's model calls the submit_picture tool (see parserTool.js). */

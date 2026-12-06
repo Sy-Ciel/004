@@ -2,8 +2,8 @@ import { comicPages, comicPanelCount, comicPanels, isComicPreset, isLayoutPictur
 import { KREA2_REFINE_INSTRUCTIONS, MODEL_KREA2, MODEL_MOSS, PARSED_FIELDS, STATE_FIELDS } from './constants.js';
 import { pendingHints } from './hints.js';
 import { currentIndex } from './markup.js';
-import { chinesePrompt, currentMode, floorMode, imageMode, modeLabel, promptStyle } from './modes.js';
-import { CHINESE_PROMPT_RULE, NATURAL_STYLE_RULE, PICTURE_MOMENTS } from './parserPresetDefaults.js';
+import { currentMode, floorMode, imageMode, modeLabel, promptLanguage, promptStyle } from './modes.js';
+import { CHINESE_PROMPT_RULE, MIXED_PROMPT_RULE, NATURAL_STYLE_RULE, PICTURE_MOMENTS } from './parserPresetDefaults.js';
 import { mossSkillBlock } from './mossSkill.js';
 import { TOOL_NAME, TOOL_REMINDER, TOOL_RULE, toolArguments, toolBody, toolDeclaration, usesTool } from './parserTool.js';
 import { PROVIDERS, nativeProvider, providerOf, providerUrl, usesFlex } from './providers.js';
@@ -11,7 +11,7 @@ import { openRouterWebsite, plugConnection, plugModel, plugRequest } from './plu
 import { ReplyScanner } from './partial.js';
 import { readStream, streamError } from './stream.js';
 import { callVertex } from './vertex.js';
-import { DENSITY_LABELS, activeParserPreset, allowsOthers, extraFieldRules, layoutWhen, outputRules, parseFixedFields, presetResolution, promptMode, sceneDensity, sceneLimit } from './parserPresets.js';
+import { DENSITY_LABELS, activeParserPreset, allowsOthers, extraFieldRules, layoutFields, layoutWhen, outputRules, parseFixedFields, presetResolution, promptMode, sceneDensity, sceneLimit } from './parserPresets.js';
 import { negativeCounts } from './renderProfiles.js';
 import { ASPECT_RATIOS, baseSize, parseAspect, parserPicksAspect, sizeAspect } from './resolution.js';
 import { describeThinking, profileThinking, thinkingBody, thinkingMaxTokens, thinkingOmits } from './thinking.js';
@@ -43,15 +43,16 @@ function comicMinTokens(pages) {
 
 /**
  * 多张图: the parser writes every picture of the floor in one reply, so its output limit is raised to fit them (when
- * 「最大输出」 is set lower). A picture written as fields takes about 500 tokens, one laid out with boxes (a caption
- * for the picture and one for each person) about 750; the timeline analysis and some room on top.
+ * 「最大输出」 is set lower). A picture written as fields takes about 500 tokens, one laid out with boxes (a long
+ * caption for the picture and one for each person, see layoutRules) about 1000; the timeline analysis and some room
+ * on top.
  * @param {number} scenes pictures per floor at most (0: 多张图 is off)
  * @param {{ layout?: boolean, often?: boolean }} [how] layout: bbox 版面; often: 画多少 is 多 or 最多, so a floor
  *   usually gets several pictures — with 少 most floors stay at one or two, and up to 4 the limit is left as set
  */
 export function scenesMinTokens(scenes, { layout = false, often = false } = {}) {
     if (scenes < 2 || (scenes <= 4 && !often)) return 0;
-    return Math.min(8192, (layout ? 768 : 512) * scenes + 1024);
+    return Math.min(8192, (layout ? 1024 : 512) * scenes + 1024);
 }
 
 /**
@@ -579,7 +580,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
         : null;
     // bbox 版面 (MOSS-Image): pictures with people in them laid out with a box for each (see layoutRules).
     const when = comic ? '' : layoutWhen(preset);
-    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0 } : null;
+    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0, fields: layoutFields() } : null;
     // The canvas a comic page or a laid-out picture is planned on (unknown while the parser picks the aspect ratio).
     const size = (comic || layout) && (presetResolution(preset) ?? (aspect ? null : baseSize(settings.comfy)));
     if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
@@ -649,10 +650,13 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
     const triggerRule = triggerWordsRule(mode, !!comic);
     // 提示词写法: MOSS-Image with Moeblack's prompt skill (downloaded once, see mossSkill.js); Krea 2 with the rules
     // of its official template.
-    const chinese = chinesePrompt();
+    // 提示词语言 (MOSS-Image): 中文 or 中英混写 lift the presets' "in English".
+    const language = promptLanguage();
+    const chinese = language === 'zh';
+    const mixed = language === 'mixed';
     // 用工具调用返回结果: the result comes back as a call of the submit_picture tool.
     const tool = usesTool(settings.parser);
-    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, layout: !!layout })
+    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, mixed, layout: !!layout })
         : promptStyle() === MODEL_KREA2 && settings.parser.kreaRules ? { text: kreaRulesBlock(mode), note: '提示词写法：Krea 2 官方模板（最后加上 Absolutely no text…）' }
             : null;
     // A comic page (every panel, person and speech bubble described) is a long answer; so are many pictures.
@@ -663,7 +667,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
     const natural = promptStyle() === 'anima-natural';
     return {
         // 最前面的内容 opens the request, before the preset's System prompt.
-        system: [fillTemplate(String(settings.parser.prelude ?? '').trim(), vars), fillTemplate(systemTemplate, vars), natural ? NATURAL_STYLE_RULE : '', chinese ? CHINESE_PROMPT_RULE : '', triggerRule, writing?.text, tool ? TOOL_RULE : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
+        system: [fillTemplate(String(settings.parser.prelude ?? '').trim(), vars), fillTemplate(systemTemplate, vars), natural ? NATURAL_STYLE_RULE : '', chinese ? CHINESE_PROMPT_RULE : '', mixed ? MIXED_PROMPT_RULE : '', triggerRule, writing?.text, tool ? TOOL_RULE : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
         user: [fillTemplate(userTemplate, vars), focus ? focusBlock(focus) : '', comic ? comicReminder(comic.pages) : '', scenes > 1 && density !== 'change' ? scenesReminder(scenes, density) : '', tool ? TOOL_REMINDER : ''].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n'),
         preset,
         mode,
@@ -677,6 +681,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
             tool ? `用工具调用返回结果（${TOOL_NAME}，tool_choice=${settings.parser.toolChoice === 'required' ? 'required' : 'auto'}）` : '',
             natural ? '英文自然语言写法' : '',
             chinese ? '中文提示词（角色标签、触发词原样保留）' : '',
+            mixed ? '中英混写（角色标签、触发词原样保留）' : '',
             writing?.note ?? '',
             settings.parser.hideCharName ? `隐藏了角色卡的名字（AI 的消息标成「${HIDDEN_CHAR_LABEL}」）` : '',
             settings.parser.storyTagOnly
@@ -684,7 +689,7 @@ export async function buildParserPrompt(mesId, target, { focus = null } = {}) {
                 : '',
             negative ? '解析模型补充反向提示词' : settings.parserNegative ? 'CFG 是 1（采样时不使用反向提示词）：这次没有让解析模型写反向提示词' : '',
             aspect ? '解析模型选择宽高比' : '',
-            layout ? `bbox 版面：${when === 'always' ? '有人的图' : '多人同框的图'}用 MOSS-Image 的 JSON 版面写，每个人一个框` : '',
+            layout ? `bbox 版面：${when === 'always' ? '有人的图' : '多人同框的图'}用 MOSS-Image 的 JSON 版面写，每个人一个框${layout.fields ? '；穿着、场景和时间线分析也进提示词' : ''}` : '',
             scenes ? `多张图：${DENSITY_LABELS[density]}，最多 ${scenes} 张` : '',
             comic?.pages > 1 ? `漫画：按内容画 1–${comic.pages} 页（「多张图」的设置对漫画不起作用）` : '',
             raised ? `${comic ? '漫画' : `多张图（最多 ${scenes} 张）`}的输出比较长：这次的最大输出用 ${minTokens}（设置里是 ${Number(settings.parser.maxTokens) || 2048}）` : '',
@@ -1207,7 +1212,7 @@ function parseScenes(value, boxes = false) {
             target: normalizeValue(item.target),
             looks: normalizeValue(item.looks),
         };
-        for (const field of PARSED_FIELDS) scene[field] = normalizeValue(item[field]);
+        for (const field of [...STATE_FIELDS, ...PARSED_FIELDS]) scene[field] = normalizeValue(item[field]);
         scene.prompt = normalizeValue(item.prompt);
         scene.negative = normalizeValue(item.negative ?? item.negative_prompt);
         // Its own ratio (the main AI writes one per picture); '' = the end of the floor's.
@@ -1355,7 +1360,7 @@ export function readReplyPictures(message, text, { comic = false, done = true } 
             absent: picture.parsed.absent,
             target: picture.parsed.target,
             looks: picture.parsed.looks,
-            ...Object.fromEntries(PARSED_FIELDS.map(field => [field, picture.parsed[field]])),
+            ...Object.fromEntries([...STATE_FIELDS, ...PARSED_FIELDS].map(field => [field, picture.parsed[field]])),
             prompt: picture.parsed.prompt,
             negative: picture.parsed.negative,
             aspect: picture.parsed.aspect,
@@ -1437,7 +1442,7 @@ export async function buildReplyInstruction(type) {
     const aspect = presetResolution(preset) ? null : { ratios: ASPECT_RATIOS, fallback: sizeAspect(settings.comfy) };
     // bbox 版面 (MOSS-Image): the main AI lays its pictures out the same way.
     const when = comic ? '' : layoutWhen(preset);
-    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0 } : null;
+    const layout = when ? { when, fixed: Object.keys(parseFixedFields(preset.fixedFields)).length > 0, fields: layoutFields() } : null;
     const size = (comic || layout) && presetResolution(preset);
     if (size?.width > 0 && size?.height > 0) Object.assign(comic ?? layout, { width: Math.round(size.width), height: Math.round(size.height) });
     const limit = comicPreset ? comicPages(preset) : sceneLimit(settings.parser);
@@ -1468,12 +1473,14 @@ export async function buildReplyInstruction(type) {
     let systemTemplate = String(preset.system || '');
     if ((mode === 'ai' || allowOthers) && !systemTemplate.includes('{{output_rules}}')) systemTemplate += '\n\n{{output_rules}}';
     else if ((negative || aspect || absent) && !systemTemplate.includes('{{output_rules}}')) systemTemplate += `\n\n${extraFieldRules(negative, aspect, 0, false, absent)}`;
-    const chinese = chinesePrompt();
-    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, layout: !!layout })
+    const language = promptLanguage();
+    const chinese = language === 'zh';
+    const mixed = language === 'mixed';
+    const writing = promptStyle() === MODEL_MOSS && settings.parser.mossSkill !== false ? await mossSkillBlock({ mode, comic, allowOthers, chinese, mixed, layout: !!layout })
         : promptStyle() === MODEL_KREA2 && settings.parser.kreaRules ? { text: kreaRulesBlock(mode) }
             : null;
     const natural = promptStyle() === 'anima-natural';
-    const rules = [fillTemplate(systemTemplate, vars), natural ? NATURAL_STYLE_RULE : '', chinese ? CHINESE_PROMPT_RULE : '', triggerWordsRule(mode, !!comic), writing?.text]
+    const rules = [fillTemplate(systemTemplate, vars), natural ? NATURAL_STYLE_RULE : '', chinese ? CHINESE_PROMPT_RULE : '', mixed ? MIXED_PROMPT_RULE : '', triggerWordsRule(mode, !!comic), writing?.text]
         .filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n');
     const reference = [`【目标角色】${vars.target}`, vars.appearance, vars.candidates, vars.fixed_fields, `【上一次状态】\n${vars.last_state}`, vars.prev_outputs, vars.user_hints]
         .filter(Boolean).join('\n\n');
