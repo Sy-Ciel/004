@@ -420,11 +420,13 @@ function referenceBlock(target, mode, comic = false) {
 /**
  * Fixed looks of characters who may share the frame when the preset allows other people: the {{user}} and
  * {{char}} presets and any preset named in the last two messages, except the target itself.
+ * @param {{ withFloor?: boolean }} [options] withFloor: false — the floor's own text is not read (提示词和正文一起出:
+ *   the reply is still to be written, and what is there is a reply being replaced)
  */
-function othersReference(mesId, target, absent = false) {
+function othersReference(mesId, target, absent = false, { withFloor = true } = {}) {
     if (target.auto) return '';
     const chat = chatUpTo(mesId);
-    const text = [chat[mesId - 1], chat[mesId]].filter(Boolean).map(message => plainText(storyText(message.mes))).join('\n');
+    const text = [chat[mesId - 1], withFloor ? chat[mesId] : null].filter(Boolean).map(message => plainText(storyText(message.mes))).join('\n');
     const seen = new Set([target.preset?.id]);
     const lines = [];
     const card = getSettings().parser.hideCharName ? null : presetForName(ctx().name2);
@@ -1391,15 +1393,36 @@ export function replyParserPrompt(target = null) {
 }
 
 /**
+ * 提示词和正文一起出: where the reply about to be written goes in the chat (its floor), and whether part of it is there
+ * already (继续). Only the floors before it count as earlier (之前的配图输出, 上一次状态, the [[ ]] not yet used).
+ * Asked when a generation starts, before SillyTavern changes the chat:
+ * - regenerate: the reply to regenerate is still the last message (it is taken out before the prompt is put together)
+ * - swipe: the message swiped stays in the chat, left out of the prompt; the new swipe takes its place
+ * - continue: the last message goes on — unless it is the user's, then a new reply is written
+ * - a message sent: it is not in the chat yet (the instruction is built again once it is, see MESSAGE_SENT in index.js)
+ * @param {string} [type] SillyTavern's generation type
+ * @returns {{ floor: number, partial: boolean }}
+ */
+export function replyFloor(type) {
+    const chat = ctx().chat ?? [];
+    const last = chat.at(-1);
+    if (type === 'swipe' && chat.length) return { floor: chat.length - 1, partial: false };
+    if (type === 'continue' && last && !last.is_user) return { floor: chat.length - 1, partial: true };
+    if (type === 'regenerate' && last && !last.is_user) return { floor: chat.length - 1, partial: false };
+    return { floor: chat.length, partial: false };
+}
+
+/**
  * 提示词和正文一起出: what the main AI is told, so it writes a hidden picture block after each part of its reply that
  * gets a picture — by the parser preset's own rules (one picture's output format, its 横 / 竖 included), with what the
  * parser would be given about the character (looks, last state, earlier pictures, the user's drawing instructions).
  * For the reply about to be written.
+ * @param {string} [type] SillyTavern's generation type (see replyFloor)
  */
-export async function buildReplyInstruction() {
+export async function buildReplyInstruction(type) {
     const settings = getSettings();
     const context = ctx();
-    const mesId = (context.chat ?? []).length;
+    const { floor: mesId, partial } = replyFloor(type);
     const target = resolveTarget({ name: context.name2, is_user: false });
     const preset = activeParserPreset();
     const comicPreset = isComicPreset(preset);
@@ -1425,7 +1448,7 @@ export async function buildReplyInstruction() {
     const hints = pendingHints(mesId);
     const vars = {
         target: target.auto ? '（从下面的候选角色里选）' : target.name,
-        appearance: [referenceBlock(target, mode, !!comic), allowOthers || absent ? othersReference(mesId, target, !!absent) : ''].filter(Boolean).join('\n'),
+        appearance: [referenceBlock(target, mode, !!comic), allowOthers || absent ? othersReference(mesId, target, !!absent, { withFloor: partial }) : ''].filter(Boolean).join('\n'),
         fixed_fields: fixedFieldsBlock(preset),
         output_rules: outputRules(mode, allowOthers, negative, aspect, 0, false, absent, comic, layout),
         candidates: target.auto
@@ -1526,6 +1549,8 @@ function warnOnce(key, text) {
  * 提示词和正文一起出: puts the instruction into the main AI's prompt for a generation (or takes it out): as a system
  * message after the chat, unless the user's preset has {{comfyRules}} somewhere (see dropAutomaticInstruction).
  * Quiet generations (other extensions, summaries) and impersonation never get it.
+ * Built when a generation starts, for the floor it writes (see replyFloor), and again when the user's message joins
+ * the chat (MESSAGE_SENT in index.js).
  */
 export async function updateReplyPrompt(type) {
     const settings = getSettings();
@@ -1533,7 +1558,7 @@ export async function updateReplyPrompt(type) {
     let text = '';
     if (active) {
         try {
-            text = await buildReplyInstruction();
+            text = await buildReplyInstruction(type);
         } catch (error) {
             warn(error);
             warnOnce('build', `「提示词和正文一起出」的配图说明没能生成，这次没有发给正文 AI：${errorMessage(error)}`);

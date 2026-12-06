@@ -378,8 +378,12 @@ function registerEvents() {
     eventSource.on(eventTypes.USER_MESSAGE_RENDERED, mesId => renderMessage(Number(mesId)));
 
     // [[drawing instructions]]: cut out of the text before the prompt is built, kept for the image parser only.
-    eventSource.on(eventTypes.MESSAGE_SENT, mesId => {
+    eventSource.on(eventTypes.MESSAGE_SENT, async mesId => {
         if (captureHints(Number(mesId))) ctx().saveChat();
+        // 提示词和正文一起出: SillyTavern adds the user's message after the generation has started (GENERATION_STARTED
+        // built the instruction without it), before it puts the prompt together: the instruction is built again with
+        // it, so its [[ ]] reach the main AI with this reply. (Before {{comfyRules}} in a character card is filled in.)
+        await updateReplyPrompt();
     });
     eventSource.on(eventTypes.MESSAGE_EDITED, mesId => {
         if (captureHints(Number(mesId))) ctx().saveChat();
