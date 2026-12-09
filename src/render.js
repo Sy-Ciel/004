@@ -7,7 +7,7 @@ import { storyParagraphs } from './parser.js';
 import { getJob, upscaleStatus } from './pipeline.js';
 import { currentMode, floorMode } from './modes.js';
 import { decorateStatusBars } from './statusBar.js';
-import { BLOCK_LABEL, decoratePromptBlocks } from './inReply.js';
+import { decoratePromptBlocks, isBlockElement } from './inReply.js';
 import { ctx, escapeHtml, getMessageData, getSettings } from './utils.js';
 
 export { onLayoutChange } from './layout.js';
@@ -124,7 +124,7 @@ const streamed = new WeakMap();
 
 /** The picture blocks of a message's text as shown, in order. */
 function blockElements(text) {
-    return [...text.querySelectorAll('details')].filter(details => details.querySelector(':scope > summary')?.textContent.includes(BLOCK_LABEL));
+    return [...text.querySelectorAll('details')].filter(isBlockElement);
 }
 
 /** Whether the chat shows its end (as SillyTavern tells whether to follow a reply). */

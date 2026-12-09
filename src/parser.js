@@ -1027,38 +1027,119 @@ function repairJson(text) {
         .replace(/\r?\n/g, ' ');
 }
 
+/** Space and comments between JSON values (a model may write // … in its JSON). */
+const JSON_SPACE = /(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/y;
+/** The next member's key, after a comma in an object. */
+const JSON_KEY = /"[^"\\\n]*"\s*:/y;
+/** The next value, after a comma in an array. */
+const JSON_VALUE = /["{[\]\d-]|true\b|false\b|null\b/y;
+
+/** Where the JSON goes on after `at`: past space and comments. */
+function skipJsonSpace(text, at) {
+    JSON_SPACE.lastIndex = at;
+    JSON_SPACE.exec(text);
+    return JSON_SPACE.lastIndex;
+}
+
+/** Whether a sticky pattern matches at `at`. */
+function matchesAt(pattern, text, at) {
+    pattern.lastIndex = at;
+    return pattern.test(text);
+}
+
 /**
- * Mends what models get wrong inside JSON strings: raw line breaks and tabs, and double quotes they did not escape
- * (他说"你好"). A quote inside a string ends it only when JSON structure follows.
+ * Whether the quote before `at`, in a string, ends it — by what follows it: in an object, a comma and the next key, or
+ * the object's end; in an array, a comma and the next value, or the array's end; after a key, its colon. 'comma': it
+ * does, and the comma between it and the next key on the next line was left out.
+ * @param {'key' | '{' | '[' | undefined} where what the string is: a key, a value in an object or an array
+ */
+function stringEnds(text, at, where) {
+    const next = skipJsonSpace(text, at);
+    if (next >= text.length) return 'yes';
+    const char = text[next];
+    if (where === '{') {
+        if (char === '}') return 'yes';
+        if (char === ',') {
+            const after = skipJsonSpace(text, next + 1);
+            return after >= text.length || text[after] === '}' || matchesAt(JSON_KEY, text, after) ? 'yes' : '';
+        }
+        return char === '"' && text.slice(at, next).includes('\n') && matchesAt(JSON_KEY, text, next) ? 'comma' : '';
+    }
+    if (where === '[') {
+        if (char === ']') return 'yes';
+        if (char !== ',') return '';
+        const after = skipJsonSpace(text, next + 1);
+        return after >= text.length || matchesAt(JSON_VALUE, text, after) ? 'yes' : '';
+    }
+    return ',:}]'.includes(char) ? 'yes' : '';
+}
+
+/**
+ * Mends what models get wrong in JSON: raw line breaks and tabs in strings, double quotes they did not escape
+ * (他说"你好", a sign that says "OPEN", …), comments, and a comma left out at the end of a line. A quote inside a
+ * string ends it only when the JSON goes on after it (see stringEnds).
  */
 function fixStrings(text) {
     let out = '';
+    const stack = [];
     let inString = false;
+    let where;
+    // The next string in the object is a key.
+    let expectKey = false;
     for (let i = 0; i < text.length; i++) {
         const char = text[i];
-        if (!inString) {
-            if (char === '"') inString = true;
-            out += char;
-        } else if (char === '\\') {
-            out += char + (text[i + 1] ?? '');
-            i++;
-        } else if (char === '"') {
-            const next = text.slice(i + 1).match(/^\s*(\S?)/)[1];
-            if (!next || ',:}]'.includes(next)) {
-                inString = false;
+        if (inString) {
+            if (char === '\\') {
+                out += char + (text[i + 1] ?? '');
+                i++;
+            } else if (char === '"') {
+                const end = stringEnds(text, i + 1, where);
+                if (end) {
+                    inString = false;
+                    out += end === 'comma' ? '",' : '"';
+                    if (end === 'comma') expectKey = stack.at(-1) === '{';
+                } else {
+                    out += '\\"';
+                }
+            } else if (char === '\n') {
+                out += '\\n';
+            } else if (char === '\t') {
+                out += '\\t';
+            } else if (char !== '\r') {
                 out += char;
-            } else {
-                out += '\\"';
             }
-        } else if (char === '\n') {
-            out += '\\n';
-        } else if (char === '\t') {
-            out += '\\t';
-        } else if (char !== '\r') {
-            out += char;
+            continue;
         }
+        if (char === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) {
+            // A comment: left out (one never closed stays, and the JSON is not read).
+            const after = skipJsonSpace(text, i);
+            if (after > i) {
+                i = after - 1;
+                continue;
+            }
+        }
+        if (char === '"') {
+            inString = true;
+            where = stack.at(-1) === '{' && expectKey ? 'key' : stack.at(-1);
+        } else if (char === '{' || char === '[') {
+            stack.push(char);
+            expectKey = char === '{';
+        } else if (char === '}' || char === ']') {
+            stack.pop();
+            expectKey = false;
+        } else if (char === ':') {
+            expectKey = false;
+        } else if (char === ',') {
+            expectKey = stack.at(-1) === '{';
+        }
+        out += char;
     }
     return out;
+}
+
+/** Trailing commas left out (before a closing bracket). */
+function noTrailingCommas(text) {
+    return text.replace(/,\s*([}\]])/g, '$1');
 }
 
 /** Index of the bracket closing the one at `open` (strings skipped), or -1 when the text ends first. */
@@ -1281,13 +1362,92 @@ export function parseParserOutput(raw, { comic = false } = {}) {
 /** A line no story has: where a picture block was, while its place among the story's paragraphs is counted. */
 const BLOCK_MARK = 'CTPPICTUREBLOCK';
 
-/** The JSON object in a picture block (in a ``` fence or not); null when there is none. */
-function blockObject(text) {
+/** Whether a value read from JSON is an object (not a list). */
+function isObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** What is in a picture block, from its first { on (a ``` fence around it taken off); '' when there is no {. */
+function blockJson(text) {
     const source = String(text ?? '').replace(/```(?:json)?/gi, '');
     const start = source.indexOf('{');
-    const end = source.lastIndexOf('}');
-    const object = start >= 0 && end > start ? readJson(source.slice(start, end + 1)) : null;
-    return object && typeof object === 'object' && !Array.isArray(object) ? object : null;
+    return start < 0 ? '' : source.slice(start);
+}
+
+/** The JSON object in a picture block (in a ``` fence or not); null when there is none. */
+function blockObject(text) {
+    const source = blockJson(text);
+    if (!source) return null;
+    const object = readJson(source.slice(0, source.lastIndexOf('}') + 1));
+    if (isObject(object)) return object;
+    // Something with a } in it after the object, or a second object: the first one alone.
+    const fixed = fixStrings(source);
+    const close = closingBracket(fixed, 0);
+    const first = close > 0 ? readJson(fixed.slice(0, close + 1)) : null;
+    return isObject(first) ? first : null;
+}
+
+/** Where a string cut off part way can end: its last comma or full stop. */
+const CUT_MARKS = [',', '，', '。', '、', '；', ';', '.', '\\n'];
+
+/**
+ * What was written of a picture block the reply ended in (cut off at its output limit): its JSON up to the last whole
+ * value, with what is still open closed after it. A string cut off part way is kept up to its last comma or full stop
+ * (most of a prompt still draws). null when nothing can be read.
+ */
+function cutBlockObject(text) {
+    const fixed = fixStrings(blockJson(text));
+    const stack = [];
+    // Where it can end: after a whole value, with the brackets open there.
+    const ends = [];
+    const closing = () => stack.map(open => (open === '{' ? '}' : ']')).reverse().join('');
+    let inString = false;
+    let key = false;
+    let expectKey = false;
+    let stringAt = -1;
+    for (let i = 0; i < fixed.length && (i === 0 || stack.length); i++) {
+        const char = fixed[i];
+        if (inString) {
+            if (char === '\\') {
+                i++;
+            } else if (char === '"') {
+                inString = false;
+                if (!key) ends.push([i + 1, closing()]);
+            }
+        } else if (char === '"') {
+            inString = true;
+            key = stack.at(-1) === '{' && expectKey;
+            stringAt = i;
+        } else if (char === '{' || char === '[') {
+            stack.push(char);
+            expectKey = char === '{';
+        } else if (char === '}' || char === ']') {
+            stack.pop();
+            expectKey = false;
+            ends.push([i + 1, closing()]);
+        } else if (char === ':') {
+            expectKey = false;
+        } else if (char === ',') {
+            ends.push([i, closing()]);
+            expectKey = stack.at(-1) === '{';
+        }
+    }
+    const tries = [];
+    if (inString && !key) {
+        const written = fixed.slice(stringAt + 1);
+        const stop = Math.max(...CUT_MARKS.map(mark => written.lastIndexOf(mark)));
+        if (stop > 0) tries.push(`${fixed.slice(0, stringAt + 1)}${written.slice(0, stop)}"${closing()}`);
+    }
+    for (const [at, close] of ends.reverse().slice(0, 12)) tries.push(`${fixed.slice(0, at)}${close}`);
+    for (const candidate of tries) {
+        try {
+            const object = JSON.parse(noTrailingCommas(candidate));
+            if (isObject(object) && Object.keys(object).length) return object;
+        } catch {
+            // an earlier end
+        }
+    }
+    return null;
 }
 
 /** Fields a picture block may leave out and take from the picture before it (the same person): what lasts. */
@@ -1298,15 +1458,19 @@ const LASTING_FIELDS = ['outfit', 'scene', 'lighting', 'aspect', 'negative'];
  * the parser's reply: the last one is the end of the floor, the ones before it its earlier parts. Each goes after the
  * paragraph its block follows (place, as the parser's paragraph numbers), its part beginning after the block before
  * it (start). A lasting field a block leaves out is the one before it's, for the same person. Only complete blocks
- * count while the reply still streams in; once it is done (`done`), a last block without its closing tag counts too
- * (SillyTavern's 「修剪不完整的句子」 cuts it off the end of a reply) when its JSON is whole.
+ * count while the reply still streams in; once it is done (`done`), every block is read as far as it can be: a last
+ * block without its closing tag (SillyTavern's 「修剪不完整的句子」 cuts it off the end of a reply), and one the reply
+ * ended in (cut off at its output limit: what was written of it).
+ * @param {{ notes: string[], skipped: number, cut: boolean } | null} [report] filled in with what was wrong with the
+ *   blocks that were not drawn (they are hidden in the chat all the same): a note for each, how many said skip, and
+ *   whether the reply ended in one
  * @returns {ReturnType<typeof parseParserOutput> | null} null when the reply has no usable picture block
  */
-export function readReplyPictures(message, text, { comic = false, done = true } = {}) {
+export function readReplyPictures(message, text, { comic = false, done = true, report = null } = {}) {
     const source = String(text ?? '');
     const found = findPromptBlocks(source);
     // (number: which of the reply's blocks it is, one not written out yet counted too.)
-    const blocks = found.map((block, number) => ({ ...block, number })).filter(block => block.complete || (done && block.number === found.length - 1));
+    const blocks = found.map((block, number) => ({ ...block, number })).filter(block => block.complete || done);
     if (!blocks.length) return null;
     // The paragraph before each block: the blocks marked in the story as lines of their own, then counted.
     let marked = '';
@@ -1322,9 +1486,25 @@ export function readReplyPictures(message, text, { comic = false, done = true } 
         return position < 0 ? -1 : lines.slice(0, position).filter(line => !line.startsWith(BLOCK_MARK)).length;
     };
     const pictures = [];
+    const note = line => report?.notes.push(line);
+    const cutOff = '没有写完（回复在块里断了，多半是到了酒馆的「最大回复长度」）';
     for (const [index, block] of blocks.entries()) {
-        const object = blockObject(block.json);
-        if (!object || isTrue(object.skip)) continue;
+        const which = found.length > 1 ? `第 ${block.number + 1} 个配图提示词块` : '配图提示词块';
+        let object = blockObject(block.json);
+        // The one the reply ended in: what was written of it.
+        const cut = !object && !block.complete && block.number === found.length - 1;
+        if (cut) object = cutBlockObject(block.json);
+        if (cut && report) report.cut = true;
+        if (!object) {
+            note(`${which}${cut ? `${cutOff}，写出来的部分也读不出来` : block.json.includes('{') ? '的 JSON 写坏了，读不出来' : '里没有 JSON'}`);
+            continue;
+        }
+        if (cut) note(`${which}${cutOff}：用写出来的部分出图`);
+        if (isTrue(object.skip)) {
+            if (report) report.skipped++;
+            note(`${which}写了 skip：这一处不画`);
+            continue;
+        }
         const before = pictures.at(-1)?.object;
         if (before) {
             const target = normalizeValue(object.target);
@@ -1338,10 +1518,15 @@ export function readReplyPictures(message, text, { comic = false, done = true } 
         let parsed;
         try {
             parsed = parseResult(object, { comic });
-        } catch {
+        } catch (error) {
+            note(`${which}读出来了，但用不了：${error.message}`);
             continue;
         }
-        if (parsed.skip) continue;
+        if (parsed.skip) {
+            if (report) report.skipped++;
+            note(`${which}写了 skip：这一处不画`);
+            continue;
+        }
         pictures.push({ object, parsed, label: normalizeValue(object.label ?? object.title), place: placeOf(index), block: block.number });
     }
     if (!pictures.length) return null;
@@ -1667,13 +1852,21 @@ export function readPartialReply(scanner, { comic = false } = {}) {
 
 /**
  * A JSON object's text read as JSON, with the slips models make mended (curly quotes, trailing commas, raw line breaks,
- * quotes they did not escape); null when it cannot be read.
+ * quotes they did not escape, comments, a comma left out); null when it cannot be read.
  */
 function readJson(body) {
-    const mended = fixStrings(body);
-    for (const candidate of [body, repairJson(body), mended, mended.replace(/,\s*([}\]])/g, '$1')]) {
+    let mended = '';
+    const candidates = [
+        () => body,
+        () => repairJson(body),
+        () => (mended = fixStrings(body)),
+        () => noTrailingCommas(mended),
+        // JSON written with curly quotes: straight ones for them, the quotes inside strings mended after.
+        () => noTrailingCommas(fixStrings(body.replace(/[“”]/g, '"').replace(/[‘’]/g, '\''))),
+    ];
+    for (const candidate of candidates) {
         try {
-            return JSON.parse(candidate);
+            return JSON.parse(candidate());
         } catch {
             // try next candidate
         }

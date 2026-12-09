@@ -7,7 +7,11 @@
  */
 import { ctx, getSettings } from './utils.js';
 
-/** The block's summary: how the extension knows it (the class is only a help for hiding it while it streams in). */
+/**
+ * How the extension knows a block: its summary, or its class (SillyTavern shows it as custom-ctp-pic). Either will do —
+ * the main AI sometimes rewords the summary or puts tags in it, or leaves the class out — so a block that is hidden in
+ * the chat is always one that is read.
+ */
 export const BLOCK_LABEL = '配图提示词';
 export const BLOCK_CLASS = 'ctp-pic';
 
@@ -16,13 +20,42 @@ export function promptsInReply(settings = getSettings()) {
     return !!settings.parser?.inReply;
 }
 
-/** Where a block begins: <details …><summary>…配图提示词…</summary>. */
-const BLOCK_START = /<details\b[^>]*>\s*<summary\b[^>]*>[^<]*配图提示词[^<]*<\/summary>/gi;
-/** The block's closing tag right after its JSON (a ``` closing a fence, or a few stray characters, in between). */
-const CLOSE_AFTER = /^[^<]{0,200}<\/details\s*>/i;
+/** Whether a text may have a picture block in it (a quick check before looking for them). */
+export function mentionsBlock(text) {
+    const source = String(text ?? '');
+    return source.includes(BLOCK_LABEL) || source.includes(BLOCK_CLASS);
+}
+
+/** A <details> tag: its attributes. */
+const DETAILS_OPEN = /<details\b([^>]*)>/gi;
+/** The block's class among a tag's attributes. */
+const CLASS_ATTR = /\bclass\s*=\s*["']?[^"'>]*\bctp-pic\b/i;
+/**
+ * The <summary> right after a <details> tag (only space or comments in between): what it says, tags and all. One the
+ * main AI did not close ends where the JSON begins.
+ */
+const SUMMARY_AFTER = /^(?:\s|<!--[\s\S]*?-->)*<summary\b[^>]*>([^{]{0,200}?)(?:<\/summary\s*>|(?=\{))/i;
+/**
+ * The block's closing tag right after its JSON: a ``` closing a fence, a few stray characters or tags the main AI put
+ * around the JSON (</code></pre>, </summary>) may be in between, another <details> not.
+ */
+const CLOSE_AFTER = /^(?:[^<]|<(?!\/?details\b)[^<>]*>){0,200}?<\/details\s*>/i;
 const CLOSE = /<\/details\s*>/i;
 /** Without a closing tag: the ``` closing the fence the JSON was written in still belongs to the block. */
 const FENCE_AFTER = /^\s*```/;
+
+/** Where the picture blocks of a text begin (start) and what is in them begins (from: after the summary). */
+function blockStarts(source) {
+    const starts = [];
+    for (const match of source.matchAll(DETAILS_OPEN)) {
+        const open = match.index + match[0].length;
+        const summary = source.slice(open, open + 400).match(SUMMARY_AFTER);
+        const label = summary ? summary[1].replace(/<[^>]*>/g, '') : '';
+        if (!label.includes(BLOCK_LABEL) && !CLASS_ATTR.test(match[1])) continue;
+        starts.push({ start: match.index, from: open + (summary ? summary[0].length : 0) });
+    }
+    return starts;
+}
 
 /**
  * Where the JSON object that begins at the first { of `text` ends (the index after its }), or -1 while it is not
@@ -53,19 +86,18 @@ function objectEnd(text) {
  * The picture blocks of a reply, in order. A block is written — complete — the moment its JSON object is closed: its
  * picture can go to ComfyUI then, while the main AI writes on (the closing tag is not waited for, and a block whose
  * closing tag the main AI forgot ends at its JSON, so the story after it stays story). A block whose JSON cannot be
- * followed that way (a quote left unescaped) is complete with its closing tag.
+ * followed that way (a quote left unescaped) is complete with its closing tag. A block is a <details> with the block's
+ * class or 配图提示词 in its summary (see BLOCK_LABEL).
  * @returns {{ start: number, end: number, json: string, complete: boolean }[]} start / end: the block in the text;
  *   json: what is in it; complete: false for the one still being written at the end of a reply streaming in
  */
 export function findPromptBlocks(text) {
     const source = String(text ?? '');
-    if (!source.includes(BLOCK_LABEL)) return [];
-    const starts = [...source.matchAll(BLOCK_START)];
-    return starts.map((match, index) => {
-        const start = match.index;
-        const from = start + match[0].length;
+    if (!mentionsBlock(source)) return [];
+    const starts = blockStarts(source);
+    return starts.map(({ start, from }, index) => {
         // The block's content is before the next block at the latest.
-        const region = source.slice(from, starts[index + 1]?.index ?? source.length);
+        const region = source.slice(from, starts[index + 1]?.start ?? source.length);
         const object = objectEnd(region);
         if (object >= 0) {
             const after = region.slice(object);
@@ -94,11 +126,16 @@ export function withoutPromptBlocks(text) {
     return `${result}${source.slice(at)}`.replace(/\n{3,}/g, '\n\n');
 }
 
+/** Whether a <details> shown in the chat is a picture block: as findPromptBlocks tells one in the text. */
+export function isBlockElement(details) {
+    if (details.matches('.ctp-pic, .custom-ctp-pic')) return true;
+    return !!details.querySelector(':scope > summary')?.textContent.includes(BLOCK_LABEL);
+}
+
 /** Marks rendered picture blocks so the extension's styling hides them (one without the class too). */
 export function decoratePromptBlocks(element) {
     element.find('.mes_text details').each(function () {
-        const summary = this.querySelector(':scope > summary');
-        if (summary?.textContent.includes(BLOCK_LABEL)) this.classList.add('ctp-prompt-block');
+        if (isBlockElement(this)) this.classList.add('ctp-prompt-block');
     });
 }
 
@@ -113,7 +150,7 @@ function blockDepth() {
  * out — the main AI sees the format and its recent pictures, not every picture of the chat.
  */
 export function stripOldBlocks(messages) {
-    if (!Array.isArray(messages) || !messages.some(message => JSON.stringify(message?.content ?? '').includes(BLOCK_LABEL))) return;
+    if (!Array.isArray(messages) || !messages.some(message => mentionsBlock(JSON.stringify(message?.content ?? '')))) return;
     let kept = 0;
     const depth = blockDepth();
     for (let index = messages.length - 1; index >= 0; index--) {
@@ -133,27 +170,46 @@ export function stripOldBlocks(messages) {
 }
 
 /**
- * The same for a text completion prompt (one string): the blocks of the latest few AI floors stay (as many blocks as
- * those floors have), the ones before them go.
+ * The same for a text completion prompt (one string): the blocks of the AI floors before the latest few are taken out,
+ * found as the chat has them. Only those: the example block in the instruction (wherever the user's preset puts it)
+ * stays, and a floor the prompt does not have (the reply a swipe replaces, one past the context) is not counted among
+ * the latest.
  */
 export function stripOldBlocksText(prompt) {
     const text = String(prompt ?? '');
-    if (!text.includes(BLOCK_LABEL)) return text;
+    if (!mentionsBlock(text)) return text;
     const depth = blockDepth();
-    let keep = 0;
-    let floors = 0;
     const chat = ctx().chat ?? [];
-    for (let index = chat.length - 1; index >= 0 && floors < depth; index--) {
+    const cuts = [];
+    let floors = 0;
+    // Newest floor first, each found before the one after it.
+    let before = text.length;
+    for (let index = chat.length - 1; index >= 0; index--) {
         const message = chat[index];
         if (!message || message.is_user || message.is_system) continue;
-        floors++;
-        keep += findPromptBlocks(message.mes).length;
+        const source = String(message.mes ?? '');
+        const pieces = findPromptBlocks(source).map(block => source.slice(block.start, block.end));
+        const places = [];
+        let end = before;
+        for (const piece of pieces.reverse()) {
+            const at = end < piece.length ? -1 : text.lastIndexOf(piece, end - piece.length);
+            if (at < 0) continue;
+            places.push([at, at + piece.length]);
+            end = at;
+        }
+        if (pieces.length && !places.length) continue;
+        before = end;
+        if (floors++ >= depth) cuts.push(...places);
     }
-    const blocks = findPromptBlocks(text);
-    const drop = blocks.slice(0, Math.max(0, blocks.length - keep));
-    let result = text;
-    for (const block of drop.reverse()) result = `${result.slice(0, block.start)}${result.slice(block.end)}`;
-    return result;
+    if (!cuts.length) return text;
+    cuts.sort((one, other) => one[0] - other[0]);
+    let result = '';
+    let from = 0;
+    for (const [start, stop] of cuts) {
+        result += text.slice(from, start);
+        from = stop;
+    }
+    return `${result}${text.slice(from)}`;
 }
 
 /*

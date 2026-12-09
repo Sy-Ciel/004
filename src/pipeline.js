@@ -1683,11 +1683,14 @@ async function readReply(message, job, data, parserPrompt, chosen, modelMode, { 
         if (auto && !force && settings.skipBadReplies !== false) problem = await replyProblem(message);
     }
     const text = finalText ?? swipeText(message, job.swipeId);
-    const blocks = findPromptBlocks(text).filter(block => block.complete);
+    const blocks = findPromptBlocks(text);
     data.parserRaw = truncate(blocks.map(block => block.json).join('\n\n'), 6000);
     data.parserReasoning = '';
     data.parserFinish = '';
-    const parsed = readReplyPictures(message, text, { comic });
+    // What was wrong with the blocks that are not drawn (hidden in the chat all the same).
+    const report = { notes: [], skipped: 0, cut: false };
+    const parsed = readReplyPictures(message, text, { comic, report });
+    data.debug.notes.push(...report.notes);
     const floor = ctx().chat.indexOf(message);
     if (problem) {
         data.replyCut = problem;
@@ -1697,15 +1700,23 @@ async function readReply(message, job, data, parserPrompt, chosen, modelMode, { 
     }
     if (parsed) return parsed;
     if (problem && !force) return { skip: true, reason: `${problem}，没有能用的配图提示词块` };
-    // Said, not only noted: the main AI not writing them is what to look at.
-    const why = sent?.active && !sent.included ? '（这次发给正文 AI 的请求里没有找到配图说明）' : '';
-    if (!force) toastr.info(`#${floor} 正文 AI 没有写${blocks.length ? '能读出来的' : ''}配图提示词块，这一楼没有配图${why}。可以重新生成这一楼。`, 'ComfyUI 角色配图', { timeOut: 8000 });
-    if (force) {
-        const error = new Error('这一楼的正文里没有能用的配图提示词块（正文 AI 没写，或者写的不是 JSON）。可以重新生成这一楼，或者关掉「提示词和正文一起出」改用解析模型');
+    const failed = reason => {
+        const error = new Error(reason);
         error.fromReply = true;
-        throw error;
+        return error;
+    };
+    // Every block said not to draw this floor.
+    if (blocks.length && report.skipped === blocks.length) {
+        if (force) throw failed('正文 AI 在这一楼的配图提示词块里写了 skip（不画）。要画的话可以重新生成这一楼，或者关掉「提示词和正文一起出」改用解析模型');
+        return { skip: true, reason: '正文 AI 在配图提示词块里写了 skip（不画）' };
     }
-    return { skip: true, reason: blocks.length ? '正文 AI 写的配图提示词块读不出来（不是 JSON）' : '正文 AI 这一楼没有写配图提示词' };
+    // Said, not only noted: the main AI not writing them, or what was wrong with the ones it wrote, is what to look at.
+    const why = sent?.active && !sent.included ? '（这次发给正文 AI 的请求里没有找到配图说明）' : '';
+    const wrong = report.notes.join('；');
+    const fix = report.cut ? '把酒馆的「最大回复长度」调大一些，再点「继续」或重新生成这一楼' : '可以重新生成这一楼';
+    if (!force) toastr.info(`#${floor} ${blocks.length ? `这一楼没有配图：${wrong}。${fix}` : `正文 AI 没有写配图提示词块，这一楼没有配图${why}。可以重新生成这一楼`}。`, 'ComfyUI 角色配图', { timeOut: 10000 });
+    if (force) throw failed(`${blocks.length ? `${wrong}。${fix}` : '这一楼的正文里没有配图提示词块（正文 AI 没写）。可以重新生成这一楼'}，或者关掉「提示词和正文一起出」改用解析模型`);
+    return { skip: true, reason: blocks.length ? wrong : '正文 AI 这一楼没有写配图提示词' };
 }
 
 async function runJob(message, job, options) {
@@ -2008,15 +2019,17 @@ export async function dryRun(mesId, targetOverride) {
     const parserPrompt = inline ? replyParserPrompt(target) : await buildParserPrompt(mesId, target);
     let reply;
     let raw;
+    const report = { notes: [], skipped: 0, cut: false };
     if (inline) {
-        raw = readReplyPictures(message, message.mes, { comic: parserPrompt.comic });
-        if (!raw) throw new Error('这一楼的正文里没有能用的配图提示词块（正文 AI 没写，或者写的不是 JSON）');
-        reply = { content: findPromptBlocks(message.mes).map(block => block.json).join('\n\n'), reasoning: '', finish: '' };
+        raw = readReplyPictures(message, message.mes, { comic: parserPrompt.comic, report });
+        const blocks = findPromptBlocks(message.mes);
+        if (!raw) throw new Error(blocks.length ? `这一楼的配图提示词块用不了：${report.notes.join('；')}` : '这一楼的正文里没有配图提示词块（正文 AI 没写）');
+        reply = { content: blocks.map(block => block.json).join('\n\n'), reasoning: '', finish: '' };
     } else {
         ({ reply, parsed: raw } = await requestParse(parserPrompt.system, parserPrompt.user, undefined, { minTokens: parserPrompt.minTokens, comic: parserPrompt.comic }));
     }
     if (currentMode() !== modelMode) throw new Error('试运行期间切换了模型模式，结果已丢弃');
-    const notes = [...parserPrompt.notes];
+    const notes = [...parserPrompt.notes, ...report.notes];
     const chosen = target;
     const { subject, sceneSubject } = raw.skip ? { subject: target, sceneSubject: () => target } : subjectsOf(chosen, raw, parserPrompt, message, notes);
     target = subject;

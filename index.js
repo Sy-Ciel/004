@@ -11,7 +11,7 @@ import { updateRatingPrompt } from './src/rating.js';
 import { replyProblem } from './src/replyCheck.js';
 import { setEnabled, setPromptOnly, updateQuickToggle } from './src/quickToggle.js';
 import { updateStatusPrompt } from './src/statusBar.js';
-import { BLOCK_LABEL, findPromptBlocks, promptsInReply, replyBlockWritten, replyGenerationEnded, replyRendered, replyStarted, replyStopped, replyToken, stillStreaming, stripOldBlocks, stripOldBlocksText } from './src/inReply.js';
+import { BLOCK_LABEL, findPromptBlocks, isBlockElement, mentionsBlock, promptsInReply, replyBlockWritten, replyGenerationEnded, replyRendered, replyStarted, replyStopped, replyToken, stillStreaming, stripOldBlocks, stripOldBlocksText } from './src/inReply.js';
 import { REPLY_MACRO, dropAutomaticInstruction, dropAutomaticInstructionText, noteInstructionSent, replyInstructionMacro, updateReplyPrompt } from './src/parser.js';
 import { currentMode, imageMode, modeLabel } from './src/modes.js';
 import { findParserPreset } from './src/parserPresets.js';
@@ -124,7 +124,7 @@ let streamType = 'normal';
  */
 function onReplyToken(text) {
     const reply = replyToken(text);
-    if (!reply || getJob(reply.message) || !reply.text.includes(BLOCK_LABEL)) return;
+    if (!reply || getJob(reply.message) || !mentionsBlock(reply.text)) return;
     if (!findPromptBlocks(reply.text).some(block => block.complete)) return;
     const mesId = ctx().chat.indexOf(reply.message);
     const blocked = autoBlocked(mesId, streamType);
@@ -158,7 +158,7 @@ function hidePromptBlocks(chatElement) {
             for (const node of mutation.addedNodes) {
                 if (!(node instanceof HTMLElement) || !node.textContent.includes(BLOCK_LABEL)) continue;
                 for (const details of node.matches('details') ? [node] : node.querySelectorAll('details')) {
-                    if (details.querySelector(':scope > summary')?.textContent.includes(BLOCK_LABEL)) details.classList.add('ctp-prompt-block');
+                    if (isBlockElement(details)) details.classList.add('ctp-prompt-block');
                 }
             }
         }
